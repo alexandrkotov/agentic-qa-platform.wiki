@@ -40,7 +40,7 @@ Every iteration re-sends everything from every iteration before it, plus whateve
 
 **The whole thing, as a flowchart.** Everything above is really just this logic, repeated. Almost every element in the diagram carries a small badge in its top-right corner — the exact line(s) in `ClaudeProvider.ts` where that step actually happens, so you can jump straight to the real code behind each box instead of taking the picture's word for it:
 
-<!-- image: claude-provider-flow-en.png (drag-and-drop into the wiki editor at this spot) -->
+<img width="1800" height="2020" alt="claude-provider-flow-en" src="https://github.com/user-attachments/assets/8cacfda9-4b69-4145-86c6-229574cf9b6e" />
 
 ## 3. MCP tools and custom tools, seen from inside the loop
 
