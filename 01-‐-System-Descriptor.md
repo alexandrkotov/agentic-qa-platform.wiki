@@ -163,13 +163,9 @@ This is a **known, admitted compromise**, not a clean abstraction — the code c
 | [`agent-service/src/descriptor/components/*.ts`](https://github.com/alexandrkotov/agentic-qa-platform/tree/main/agent-service/src/descriptor/components) | One file per component type: its tools + its instructions |
 | [`agent-service/descriptors/*.json`](https://github.com/alexandrkotov/agentic-qa-platform/tree/main/agent-service/descriptors) | Actual descriptor files describing real target systems |
 
-## 8. 30-second interview answer
-
-*"The System Descriptor is a JSON file that lists what's in the system we're testing — a database, an API, a website, maybe Kafka. Each type has its own small file that tells the AI agent what tools it needs and what to do with them. Adding a new type means adding one file — nothing else changes. Some types use a separate helper program, if one already existed; others just use a simple function. That's not fully consistent, but it's a deliberate trade-off — whatever was cheapest for each case."*
-
 ---
 
-## 9. Practice extension: adding a fifth component type
+## 8. Practice extension: adding a fifth component type
 
 After finishing this module, as extra hands-on practice, a new component type — `kafka-consumer` — was added to the real codebase, following exactly the pattern from section 3: a new branch in the schema, a new small builder file, one new line in the registry table. Unlike the existing `kafka` component (which explores an entire broker — all topics, all consumer groups), `kafka-consumer` is narrow on purpose: it watches one specific topic and reports what's actually flowing through it.
 
