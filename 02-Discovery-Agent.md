@@ -93,7 +93,7 @@ In this project, "prompt engineering" isn't some separate mystical artifact livi
   maxIterations: 60           maxIterations: 5             maxIterations: 5
 
   operation: "discovery"      operation:                  operation:
-                              "generate:<domain>"          "e2e-diagnose:<scenario>"
+                              "generate:<group>"          "e2e-diagnose:<scenario>"
 ```
 
 Generate and the diagnose step both call `provider.run()` with zero tools — with nothing to call, Claude just answers on the very first iteration, every time. The loop exists in the code for all three callers equally; only Discovery actually exercises it, because only Discovery has anything to call.
