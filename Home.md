@@ -1,10 +1,10 @@
 # Agentic QA Platform — Wiki
 
-A module-by-module technical write-up of how this project's AI agents actually work — the System Descriptor, the Discovery Agent, the Generate Agent, the E2E Agent, the Analysis Agent, and the supporting pieces around them (Kafka integration, CI, reporting, the Workbench).
+A piece-by-piece technical write-up of how this project's AI agents actually work — the System Descriptor, the Discovery Agent, the Generate Agent, the E2E Agent, the Analysis Agent, and the supporting pieces around them (Kafka integration, CI, reporting, the Workbench).
 
 Each page covers one part: what it does, why it's built that way, the trade-offs, and what to actually read in the code to verify it. See the main [repository README](https://github.com/alexandrkotov/agentic-qa-platform) for the project overview, architecture diagram, and how to run it locally.
 
-## Modules
+## Parts
 
 1. [System Descriptor](01-System-Descriptor) — the JSON descriptor and registry/builder pattern that tells agents what to explore
 2. [Discovery Agent](02-Discovery-Agent) — the agentic tool-use loop that explores a live system and writes a report
@@ -17,6 +17,6 @@ Each page covers one part: what it does, why it's built that way, the trade-offs
 9. Workbench — the 4-tab web app (Discovery/Analysis/Test Suite/E2E) and its "run it from the browser" pattern *(coming soon)*
 10. Analysis Agent — generates architecture/ER diagrams and UI-inventory/sequence-flow/business-workflow models *(coming soon)*
 
-## Beyond the modules
+## Beyond the parts
 
 - Architecture Evolution / Design Decisions — how key parts of this system actually changed shape over time, and why *(coming soon)*
