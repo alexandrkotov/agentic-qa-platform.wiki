@@ -1,4 +1,4 @@
-# Module 6: Kafka integration
+# Part 6: Kafka integration
 
 Project: Agentic QA Platform
 Files this module is about:
