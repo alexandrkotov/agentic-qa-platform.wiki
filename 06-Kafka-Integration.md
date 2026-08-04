@@ -1,7 +1,7 @@
 # Part 6: Kafka integration
 
 Project: Agentic QA Platform
-Files this module is about:
+Files this part is about:
 - [`app/src/kafka/kafka-producer.service.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/app/src/kafka/kafka-producer.service.ts)
 - [`app/src/orders/orders.service.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/app/src/orders/orders.service.ts)
 - [`docker-compose.yml`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/docker-compose.yml) (the `kafka` service)
@@ -14,7 +14,7 @@ Files this module is about:
 
 OrderFlow tells the outside world: an order's status just changed. That's what the `orders.status-changed` Kafka topic is for. But orders can't depend on Kafka. If Kafka goes down, creating and updating orders still has to work. Orders are created and updated in Postgres, not in Kafka. Kafka only announces what already happened in Postgres.
 
-The rest of this module walks through the code that makes that true. Then it tests, for real, what actually happens when Kafka goes down — not in theory.
+The rest of this part walks through the code that makes that true. Then it tests, for real, what actually happens when Kafka goes down — not in theory.
 
 ## 2. The producer, in full
 
@@ -59,10 +59,10 @@ That's because `connected` was never set back to `false` after the outage — it
 
 ## 6. Two other places touch Kafka — briefly, since they're covered elsewhere
 
-This module is about the app's own producer. Two other parts of the system also talk to Kafka, but for different reasons, already covered in earlier modules:
+This part is about the app's own producer. Two other parts of the system also talk to Kafka, but for different reasons, already covered in earlier parts:
 
-- **The Discovery Agent explores Kafka through a real, separate MCP server** — `ghcr.io/tuannvm/kafka-mcp-server`, a third-party Go binary, launched as its own sibling Docker container (`docker run --network=host`) rather than an in-process tool. It only reads — lists topics, samples messages, checks consumer group lag — never publishes. See `agent-service/src/descriptor/components/kafka.ts` and Modules 1–2.
-- **The test suite has its own verification consumer** (`tests/support/kafka.ts`), used to assert a real message actually got published during a scenario — with a fresh, timestamped consumer group id on every run so one run's leftover messages can never be mistaken for another's. See Module 4.
+- **The Discovery Agent explores Kafka through a real, separate MCP server** — `ghcr.io/tuannvm/kafka-mcp-server`, a third-party Go binary, launched as its own sibling Docker container (`docker run --network=host`) rather than an in-process tool. It only reads — lists topics, samples messages, checks consumer group lag — never publishes. See `agent-service/src/descriptor/components/kafka.ts` and Parts 1–2.
+- **The test suite has its own verification consumer** (`tests/support/kafka.ts`), used to assert a real message actually got published during a scenario — with a fresh, timestamped consumer group id on every run so one run's leftover messages can never be mistaken for another's. See Part 4.
 
 Neither of those is what makes the app resilient to Kafka being down — that's entirely `KafkaProducerService`, covered above.
 
@@ -74,8 +74,8 @@ Neither of those is what makes the app resilient to Kafka being down — that's 
 | [`app/src/orders/orders.service.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/app/src/orders/orders.service.ts) | Calls `publish()` only after the Postgres write already succeeded — the ordering that keeps Kafka a pure side effect |
 | [`docker-compose.yml`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/docker-compose.yml) | The `kafka` service — single-node KRaft broker (no ZooKeeper), dual listeners for in-network vs. host access |
 | [`agent-service/src/descriptor/components/kafka.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/descriptor/components/kafka.ts) | Wires the Discovery Agent to a real third-party Kafka MCP server, run as its own Docker container |
-| [`tests/support/kafka.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/tests/support/kafka.ts) | The test suite's own read-only verification consumer (Module 4) |
+| [`tests/support/kafka.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/tests/support/kafka.ts) | The test suite's own read-only verification consumer (Part 4) |
 
 ---
 
-*Next module: CI — GitHub Actions, and what's actually verified on a real runner.*
+*Next part: CI — GitHub Actions, and what's actually verified on a real runner.*
