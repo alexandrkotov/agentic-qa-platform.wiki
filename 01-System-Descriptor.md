@@ -1,4 +1,4 @@
-# Module 1: The System Descriptor and the Registry/Builder Pattern
+# Part 1: The System Descriptor and the Registry/Builder Pattern
 
 Files this module is about:
 - [`agent-service/src/descriptor/schema.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/descriptor/schema.ts)
