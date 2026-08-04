@@ -61,7 +61,7 @@ Worth knowing honestly: "6 scenarios" is a **stand-in** for a real token budget,
 | Total token cost | lower — the shared context (schema, tools, discovery report) is sent 5 times | higher — the same shared context is resent on all 29 calls |
 | Wall-clock time | faster — `generateGeneration()` makes its calls one after another, so fewer calls means less waiting | slower — proportional to scenario count |
 
-![How many Claude calls are needed, and how many scenarios are lost if one call fails, at each batch size](budget-tradeoff-en.png)
+![How many Claude calls are needed, and how many scenarios are lost if one call fails, at each batch size](https://github.com/user-attachments/assets/76208b87-3c7d-4b64-88b5-05976feb66bd)
 
 Neither side is free. Bigger batches are cheaper and faster but riskier per call; smaller batches are safer but slower and pricier. 6 is a compromise, not a proven optimum — and as the chart shows, past a batch size of about 5–6 the calls-needed curve is already flattening out, while the scenarios-lost line keeps climbing in a straight line. That's the real argument for staying near the current default rather than pushing batches much larger.
 
