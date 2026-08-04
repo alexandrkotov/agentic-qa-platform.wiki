@@ -102,47 +102,7 @@ Everything is file-based underneath, whether it's driven from the command line o
 
 **One real operational lesson from using this for real work:** the web UI's "just generated" result lives only in the browser's own memory until the moment you click Approve — nothing is saved to disk before that. Running "Generate" a second time (say, with a different selection of groups) **replaces** that in-memory result entirely; an unapproved-but-successful result from the previous call is simply gone, not merged with the new one. This cost a real, paid regeneration when it happened. The lesson: approve immediately after a batch finishes, before touching anything else.
 
-## 9. Try it yourself
-
-1. Open `group.ts`'s `extractEntities()` and trace by hand what entities it would build from `orderflow.json`'s discovery report — you already know the REST endpoints and Postgres tables from modules 1–2. Does `OrderItem` really merge into `orders`?
-2. Run Stage 1 for real. Without a `--report` flag, this always uses whichever `discovery-*.json` file is newest by filename — not necessarily the system you actually meant, if you've generated a discovery report for something else more recently (a small Kafka-only demo, for instance). To target a specific report explicitly:
-   ```bash
-   cd agent-service
-   ls reports/discovery-*orderflow*.json          # find the exact filename on your disk
-   npx tsx src/index.ts generate-group --report reports/discovery-2026-07-30T15-21-48-438Z-orderflow.json
-   ```
-   (use whichever `orderflow`-tagged filename the `ls` above actually shows you — the timestamp will differ). Read the printed groups and their rationale. Does `security` show up as its own group, independent of which entity each security scenario happens to touch?
-
-   If you see `flatFallback: true` and a non-empty `ungrouped` list, that's expected, not a bug — and it'll show up **every single time** you run this command against the same report, even after you've already reviewed and approved a grouping for it (in the Workbench UI or otherwise). `generate-group` always recomputes Stage 1 from scratch and has no memory of any earlier approval; reassigning ungrouped scenarios by hand is the human-review step's job, not something Stage 1 itself remembers between runs.
-3. Break something on purpose: open a generated `.steps.ts` file, duplicate one step definition's pattern string verbatim (byte-for-byte identical to another one already in the same file), and re-run verification for that group. Confirm you get a "collides with an identical step already defined" error, not a silent success.
-4. Check-in question: the default of 6 scenarios per group is explicitly described, in its own code comment, as a stand-in for a token budget — not a real token count. What's a concrete situation where this stand-in would be wrong in a way that actually causes a failure?
-5. Check-in question: why does the verifier need to parse the generated `.steps.ts` file with the real TypeScript compiler API instead of a hand-written pattern, when the file mostly just contains simple-looking function calls?
-6. Check-in question: corrections are keyed by scenario name, not by group key. Given that Stage 1's grouping is only a *proposal* a human can edit or that can come out differently on a later run, why does keying by name specifically matter here?
-
-**Real finding from live use, a new failure mode Module 2 didn't cover.** Running `generate-group` for real against a `kafka-consumer-demo` discovery report threw `SyntaxError: Unexpected token 'B', "Based on m"... is not valid JSON` — the report file itself wasn't valid JSON, starting with plain prose ("Based on my exploration of the Kafka topic..."). Tracing it: Module 2 already covers `discovery.ts`'s defensive JSON extraction (find a `{...}` block with a greedy regex, try to parse it, fall back to the raw text if parsing fails) — this is that exact fallback path, live. What's new here: the cause wasn't truncation (the case Module 2 discusses). Claude's raw response had written the **entire report twice** — once inside a fenced code block, then restated again immediately after, outside any fence. The greedy regex grabbed from the first `{` in the *first* copy all the way to the last `}` in the *second* copy, spanning both objects plus the fence markers and text between them — not valid JSON as one document. `JSON.parse` failed exactly at the boundary between the two copies, right after the first object's own closing `]}`, so the code fell back to saving the whole unparsed response, prose intro included. The pipeline has no protection today against a model that literally restates its own JSON a second time — fixed pragmatically here by just re-running discovery for a fresh report, not by a code change.
-
-<details>
-<summary>Answers — click to expand</summary>
-
-**A1.** Yes — traced against the real `orderflow.json` discovery report (`agent-service/reports/discovery-2026-07-30T15-21-48-438Z-orderflow.json`), step by step through `group.ts`:
-
-The endpoints loop (lines 70–84) builds an `orders` entity from `/orders`, `/orders/{id}`, `/orders/{id}/status`, and `/orders/{id}/items`. `pathSegments()` (lines 43–48) drops the `{id}` placeholder, so the extra words collected are `status`/`statu` (from `/status`) and `items`/`item` (from `/items` — `singularize()`, lines 37–41, strips the trailing `s`). So before any table is even considered, the `orders` entity's word set is `{orders, order, status, statu, items, item}`.
-
-Then the tables loop (lines 86–99) processes `OrderItem`. `splitWords()` (lines 28–35) turns it into `["order", "item"]` via the lowercase-to-uppercase boundary regex, and both words are already singular. The merge check (line 89) asks: does *any* existing entity's word set contain `"order"` or `"item"`? The `orders` entity has both — `"order"` from the REST paths themselves, and `"item"` specifically from `/orders/{id}/items`, not from another table. So yes, `OrderItem` merges into `orders` — and it would still merge even if the word `"order"` alone didn't overlap, purely because of that endpoint-derived `"item"`.
-
-![Flowchart tracing how OrderItem and OrderStatusHistory both merge into the "orders" entity, with group.ts line references on each step](https://github.com/user-attachments/assets/7b170ca8-a201-4932-9722-1443de3a2619)
-
-One honest bonus finding from doing this by hand: `OrderStatusHistory` also merges into `orders` (via `"order"` and the same mis-singularized `"statu"`), and `singularize("status")` actually produces `"statu"` — the function's own comment (line 37) admits it's "deliberately naive." That mistake is harmless here only because it's applied identically on both sides of every comparison (once to the endpoint-derived word, once to the table-derived word) — a wrong-but-consistent transformation still matches correctly, which is worth noticing rather than assuming every heuristic detail here is linguistically precise.
-
-**A4.** A scenario that needs many steps, several assertions, or a long description costs far more output text to generate than a short happy-path scenario — even though both count as exactly "1" against the 6-scenario ceiling. If a group's 6 scenarios all happen to be unusually detailed ones (say, several from the same entity, each needing multiple database checks), the actual generated Gherkin and TypeScript for that one call could still exceed the real hard token limit and come back cut off. The failure wouldn't show up as a budget check catching it in advance — it would show up as Stage 2 receiving a truncated, unparseable response and failing that way instead, since nothing here actually measures token count, only scenario count.
-
-**A5.** Generated `.steps.ts` content is real, arbitrary code — it can contain template literals with embedded expressions, nested quotes inside strings, and step patterns written as regular expressions. A hand-written pattern trying to spot "the first argument of a step-registration call" would be easy to fool by a quote or a brace sitting inside a template literal, silently grabbing the wrong text (or nothing) as the step's pattern. Since this file is the *only* thing checking for a step-mismatch before the suite actually runs for real, using the real compiler to read the code — the same way any other tool that actually understands TypeScript would — is what makes the check trustworthy instead of just usually-right.
-
-**A6.** Because Stage 1's grouping is only ever a *proposal* — a human can rename a group, move a scenario into a different one, or the whole grouping can come out differently on a later run once the underlying report changes. If a correction were tied to a group's name instead, it would silently stop applying the moment that scenario's group changed — even though the fact being corrected (say, a stale claim about what a status change returns) has nothing to do with which file the scenario ends up written into. The scenario's own name, as it appears in the discovery report, is the one thing guaranteed to stay stable across any amount of regrouping.
-
-</details>
-
-## 10. Key files at a glance
+## 9. Key files at a glance
 
 | File | Role |
 |---|---|
