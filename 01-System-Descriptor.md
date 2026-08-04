@@ -1,6 +1,6 @@
 # Part 1: The System Descriptor and the Registry/Builder Pattern
 
-Files this module is about:
+Files this part is about:
 - [`agent-service/src/descriptor/schema.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/descriptor/schema.ts)
 - [`agent-service/src/descriptor/registry.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/descriptor/registry.ts)
 - [`agent-service/src/descriptor/components/*.ts`](https://github.com/alexandrkotov/agentic-qa-platform/tree/main/agent-service/src/descriptor/components)
@@ -61,7 +61,7 @@ export const componentRegistry = {
 };
 ```
 
-One function, `assembleDiscovery()`, reads the descriptor and, for every component listed in it, looks up the matching entry in this table and asks it for its tools and its instructions. It stacks everything into one package — a list of tools, plus a list of instruction blocks — which gets handed to the AI agent that does the actual exploring (that agent is Module 2, "Discovery Agent" — this module only covers how its toolbox gets built).
+One function, `assembleDiscovery()`, reads the descriptor and, for every component listed in it, looks up the matching entry in this table and asks it for its tools and its instructions. It stacks everything into one package — a list of tools, plus a list of instruction blocks — which gets handed to the AI agent that does the actual exploring (that agent is Part 2, "Discovery Agent" — this part only covers how its toolbox gets built).
 
 ### Why this pattern, and not one big file?
 
@@ -138,7 +138,7 @@ This is a **known, admitted compromise**, not a clean abstraction — the code c
 
 ## 7. Practice extension: adding a fifth component type
 
-After finishing this module, as extra hands-on practice, a new component type — `kafka-consumer` — was added to the real codebase, following exactly the pattern from section 3: a new branch in the schema, a new small builder file, one new line in the registry table. Unlike the existing `kafka` component (which explores an entire broker — all topics, all consumer groups), `kafka-consumer` is narrow on purpose: it watches one specific topic and reports what's actually flowing through it.
+After finishing this part, as extra hands-on practice, a new component type — `kafka-consumer` — was added to the real codebase, following exactly the pattern from section 3: a new branch in the schema, a new small builder file, one new line in the registry table. Unlike the existing `kafka` component (which explores an entire broker — all topics, all consumer groups), `kafka-consumer` is narrow on purpose: it watches one specific topic and reports what's actually flowing through it.
 
 It was wired into the real `orderflow.json` descriptor, pointed at the app's `orders.status-changed` Kafka topic — and it immediately surfaced something nobody had noticed before: **the app publishes a Kafka event not only when an order's status changes, but also when the order is first created.** That fact had never been captured anywhere — not in the existing tests, not in any documentation. This is exactly what the System Descriptor pattern is for: giving the AI agent a way to look at one more part of the system so it can report back real, current facts instead of assumptions.
 
@@ -152,4 +152,4 @@ Neither of those was wrong on its own. The fix wasn't to weaken either rule — 
 
 ---
 
-*Next module: Discovery Agent — how the AI agent actually uses this toolbox to explore a system and produce a report.*
+*Next part: Discovery Agent — how the AI agent actually uses this toolbox to explore a system and produce a report.*
