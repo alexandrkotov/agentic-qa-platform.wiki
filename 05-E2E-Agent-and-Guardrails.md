@@ -1,4 +1,4 @@
-# Module 5: The E2E Agent and its guardrails
+# Part 5: The E2E Agent and its guardrails
 
 Project: Agentic QA Platform
 Files this module is about:
