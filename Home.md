@@ -11,7 +11,7 @@ Each page covers one part: what it does, why it's built that way, the trade-offs
 3. [Generate Agent](03-Generate-Agent) — a 3-stage pipeline (deterministic grouping → LLM-written Gherkin/step code → deterministic render/merge), plus a deterministic checker that verifies the generated code without AI
 4. [Test suite](04-Test-Suite) — playwright-bdd, locators, stability, real bugs found running it for real
 5. [E2E Agent and guardrails](05-E2E-Agent-and-Guardrails) — Suggest mode / Execute-with-approval
-6. Kafka integration — best-effort publish, what happens if the broker is down *(coming soon)*
+6. [Kafka integration](06-Kafka-Integration) — best-effort publish, what happens if the broker is down
 7. CI — GitHub Actions, what's actually verified on a real runner *(coming soon)*
 8. Reporting — Cucumber JSON to HTML, served over nginx, and two real reporting bugs *(coming soon)*
 9. Workbench — the 4-tab web app (Discovery/Analysis/Test Suite/E2E) and its "run it from the browser" pattern *(coming soon)*
