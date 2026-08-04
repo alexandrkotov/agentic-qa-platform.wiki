@@ -136,7 +136,7 @@ This is a **known, admitted compromise**, not a clean abstraction — the code c
 
 ---
 
-## 8. Practice extension: adding a fifth component type
+## 7. Practice extension: adding a fifth component type
 
 After finishing this module, as extra hands-on practice, a new component type — `kafka-consumer` — was added to the real codebase, following exactly the pattern from section 3: a new branch in the schema, a new small builder file, one new line in the registry table. Unlike the existing `kafka` component (which explores an entire broker — all topics, all consumer groups), `kafka-consumer` is narrow on purpose: it watches one specific topic and reports what's actually flowing through it.
 
