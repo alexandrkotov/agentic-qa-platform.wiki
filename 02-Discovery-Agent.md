@@ -98,37 +98,7 @@ In this project, "prompt engineering" isn't some separate mystical artifact livi
 
 Generate and the diagnose step both call `provider.run()` with zero tools — with nothing to call, Claude just answers on the very first iteration, every time. The loop exists in the code for all three callers equally; only Discovery actually exercises it, because only Discovery has anything to call.
 
-## 6. Try it yourself
-
-1. Open `ClaudeProvider.ts` and find the `for` loop. Question to sit with before reading the answer below: given `maxIterations = 60`, what's the actual maximum number of *tool calls* possible in one discovery run? Is it capped at 60?
-2. Run a real discovery against the smallest possible target, so the loop is easy to watch:
-   ```bash
-   cd agent-service
-   npx tsx src/index.ts discovery --descriptor descriptors/kafka-consumer-demo.json
-   ```
-   Count the `[tool →]` / `[tool ←]` pairs printed to the console.
-3. Break it on purpose: temporarily change `maxIterations: 60` to something tiny like `2` in the `provider.run({...})` call inside `runDiscovery()`, then run discovery against the full `orderflow.json` (four components, needs many more tool calls). Watch it hit the giving-up message. Revert the change afterward.
-4. Check-in question: `messages` — the *entire* conversation so far — gets sent back to Claude on every single loop iteration, not just the latest exchange. Why would that be necessary?
-5. Check-in question: Module 1 established that the `postgres` component's MCP connection is deliberately read-only. The write-scenario in `orderflow.json`'s `extraInstructions` needs to *create* a customer, a product, and an order. How does that actually happen, if the agent can't write to Postgres directly?
-
-**Real finding from this module's practice:** while going through `McpManager.ts`, we noticed it built a map called `toolIndex` (prefixed tool name → server name) that was written to and cleared, but never actually read anywhere — `callTool()` solved the same problem a different way, by splitting the prefixed name string instead of looking anything up. A quick repo-wide search confirmed it: genuinely dead code, not a subtle dependency we'd missed. It's since been removed from `McpManager.ts`. Noticing "this looks unused" and actually checking, rather than assuming it must be there for a reason, is a real code-reading skill — and it's normal, even expected, for real codebases (including AI-generated ones) to accumulate small leftovers like this.
-
-<details>
-<summary>Answers — click to expand</summary>
-
-**A1.** Not capped at 60 tool calls — capped at 60 *loop iterations*, but a single iteration can contain **multiple** tool calls. Look at the code: `response.content` can hold several `tool_use` blocks at once (Claude can ask for more than one tool in a single turn), and the code loops over all of them (`for (const block of response.content)`) before pushing all their results back in one combined message and only then starting the next iteration. So the real ceiling is "60 rounds of back-and-forth," each round potentially bundling several tool calls — the true tool-call count could be well over 60.
-
-**A2.** In an earlier live run against exactly this descriptor, the agent made exactly **one** tool call — a single `kafka_consumer__consume_messages` — because the `kafka-consumer` builder's prompt (from the Module 1 exercise) only ever asks for one specific topic's recent messages, nothing more to explore. If your run also shows one round-trip, that matches the narrow, single-purpose design of that component.
-
-**A3.** With `maxIterations: 2` against the full four-component `orderflow.json`, the agent barely gets through exploring one or two components before the loop cuts off — you'll see the console print `Agent reached max iterations without a final response.`, and a report file still gets written to `agent-service/reports/` containing exactly that giving-up text (the code always calls `writeFile`, regardless of whether the agent actually finished). Nothing crashes; it just produces a useless, incomplete "report."
-
-**A4.** The API itself is stateless — the server has no memory of previous calls. There is no persistent "conversation" on Anthropic's side between one `messages.create()` call and the next; the only reason it *feels* like a continuous conversation is that the client (this code) resends the entire transcript every single time. If only the latest message were sent, Claude would have no idea what the original task was, what tools it had already called, or what those tools returned — every iteration would start from a blank slate. It's like talking to someone with no short-term memory: you have to re-explain everything from the start on every exchange, or they can't possibly respond sensibly.
-
-**A5.** The write happens through the **web-ui tool**, not the Postgres one at all. The `extraInstructions` text explicitly says to perform the write scenario "through the UI (`web_ui__*` tools)" — meaning the agent drives a real browser, fills in real form fields, and clicks real buttons, exactly the way a human user would. That goes through the actual application's normal path: frontend → backend API → Prisma → Postgres — none of which is the discovery agent's own database connection. The agent's `postgres` tool only gets used *afterward*, to run `SELECT` queries and confirm what actually landed in the database as a result of that UI action. Read-only access is enough for that, because the agent is only ever reading, never writing, through that particular tool.
-
-</details>
-
-## 7. Key files at a glance
+## 6. Key files at a glance
 
 | File | Role |
 |---|---|
