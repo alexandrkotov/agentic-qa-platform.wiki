@@ -1,7 +1,7 @@
 # Part 5: The E2E Agent and its guardrails
 
 Project: Agentic QA Platform
-Files this module is about:
+Files this part is about:
 - [`agent-service/src/agents/e2e/scenarios.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/agents/e2e/scenarios.ts)
 - [`agent-service/src/agents/e2e/runner.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/agents/e2e/runner.ts)
 - [`agent-service/src/agents/e2e/evidence.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/agents/e2e/evidence.ts)
@@ -17,25 +17,25 @@ Files this module is about:
 
 ## 1. What problem this solves, now
 
-Module 4 covered the test suite that produces a pass/fail result. This module is about what happens the moment one of those scenarios actually **fails**: something has to figure out *why*, and something has to decide whether — and how — to fix it. The E2E Agent does both, but splits them into two clearly separate steps with a human gate in between: **Suggest mode** runs a scenario for real and asks Claude to diagnose a failure (never to fix it outright), and a completely separate **Execute-with-approval** step is the only thing that ever actually writes a code change — and only after a human has explicitly seen the exact diff and said yes.
+Part 4 covered the test suite that produces a pass/fail result. This part is about what happens the moment one of those scenarios actually **fails**: something has to figure out *why*, and something has to decide whether — and how — to fix it. The E2E Agent does both, but splits them into two clearly separate steps with a human gate in between: **Suggest mode** runs a scenario for real and asks Claude to diagnose a failure (never to fix it outright), and a completely separate **Execute-with-approval** step is the only thing that ever actually writes a code change — and only after a human has explicitly seen the exact diff and said yes.
 
 ## 2. Suggest mode: run for real, diagnose only on failure
 
 `runOneScenario()` (`index.ts`) is the whole loop for one scenario: run it for real, then — only if it failed — spend one Claude call figuring out why.
 
-**The run itself reuses Module 4's own suite — just scoped to one scenario.** `runScenario()` (`runner.ts`) calls the exact same pair of commands, `bddgen` + `playwright test --grep <scenario title>`, a human would run by hand. Around that sits the same pre-run and post-run cleanup sweep (`support/cleanup.mjs`) Module 4 covered. So a stale row from a previous crashed run doesn't poison this run, and this run, if it fails, doesn't poison whatever runs next.
+**The run itself reuses Part 4's own suite — just scoped to one scenario.** `runScenario()` (`runner.ts`) calls the exact same pair of commands, `bddgen` + `playwright test --grep <scenario title>`, a human would run by hand. Around that sits the same pre-run and post-run cleanup sweep (`support/cleanup.mjs`) Part 4 covered. So a stale row from a previous crashed run doesn't poison this run, and this run, if it fails, doesn't poison whatever runs next.
 
-There's an honest cost to this approach. `runE2EAgent()` warns explicitly: run *every* scenario this way instead of filtering, and each one pays its own `bddgen`+cleanup overhead — roughly 3-4 seconds each. That's slower than the one shared, parallel `pnpm test` invocation Module 4 described. But diagnosing scenarios one at a time needs each one's own isolated evidence, so this is a deliberate trade, not an oversight.
+There's an honest cost to this approach. `runE2EAgent()` warns explicitly: run *every* scenario this way instead of filtering, and each one pays its own `bddgen`+cleanup overhead — roughly 3-4 seconds each. That's slower than the one shared, parallel `pnpm test` invocation Part 4 described. But diagnosing scenarios one at a time needs each one's own isolated evidence, so this is a deliberate trade, not an oversight.
 
-**Evidence is deterministic data, not another model call.** `collectEvidence()` (`evidence.ts`) reads the same Cucumber JSON report Module 4's HTML reporter reads. It finds the one scenario that actually ran. From it, it pulls the per-step pass/fail, error messages, and — if Playwright captured them — paths to a trace file, a screenshot, and an error-context file.
+**Evidence is deterministic data, not another model call.** `collectEvidence()` (`evidence.ts`) reads the same Cucumber JSON report Part 4's HTML reporter reads. It finds the one scenario that actually ran. From it, it pulls the per-step pass/fail, error messages, and — if Playwright captured them — paths to a trace file, a screenshot, and an error-context file.
 
 One detail worth noticing: Playwright makes up its own hashed folder name for each test (long scenario titles get SHA1-truncated in that name), and the code doesn't even try to reconstruct it. Instead it just scans `test-results/` and takes whatever's actually there. That works reliably because `test-results/` is wiped at the start of every run, and `--grep` scopes the run to exactly one scenario — so there's almost always exactly one folder to find.
 
 **Diagnosis only happens on failure — a real cost decision, not an afterthought.** `runOneScenario()`'s own log line says it directly: `"Scenario passed — skipping diagnosis (no model call, no cost)"`. A passing scenario never reaches Claude at all. Only on failure does `diagnoseFailure()` (`diagnose.ts`) get called — one Claude call, given the scenario's own `.feature` and `.steps.ts` source plus the deterministic evidence bundle, asked to classify the failure into exactly one of six categories (`application_bug`, `test_bug`, `environment_issue`, `test_data_issue`, `tool_error`, `unknown`) and, where it can, propose a fix.
 
-**A real finding, the same category of bug as Module 4's stale `cleanup.mjs` comment.** `scenarios.ts`'s `slugify()` function has a comment claiming: *"Verified empirically against all 35 real scenario titles: zero collisions."* The suite has **29** scenarios today (confirmed in Module 4), not 35. The comment is left over from before the Generate Agent redesign regenerated the suite from scratch.
+**A real finding, the same category of bug as Part 4's stale `cleanup.mjs` comment.** `scenarios.ts`'s `slugify()` function has a comment claiming: *"Verified empirically against all 35 real scenario titles: zero collisions."* The suite has **29** scenarios today (confirmed in Part 4), not 35. The comment is left over from before the Generate Agent redesign regenerated the suite from scratch.
 
-The function itself is completely unaffected. `discoverScenarios()` parses the real `.feature` files fresh on every single invocation and re-checks for id collisions at runtime, regardless of what any comment claims. So there's no actual bug here — just a stale number in a comment nobody happened to touch when the scenario count changed elsewhere. Worth noticing as the same lesson twice in two modules: a comment describing "how many" or "which file" doesn't get updated automatically just because the code near it still works correctly.
+The function itself is completely unaffected. `discoverScenarios()` parses the real `.feature` files fresh on every single invocation and re-checks for id collisions at runtime, regardless of what any comment claims. So there's no actual bug here — just a stale number in a comment nobody happened to touch when the scenario count changed elsewhere. Worth noticing as the same lesson twice in two parts: a comment describing "how many" or "which file" doesn't get updated automatically just because the code near it still works correctly.
 
 ## 3. The guardrail that actually matters: `application_bug` can never be auto-fixed
 
@@ -48,7 +48,7 @@ if (parsed.classification === 'application_bug') {
 }
 ```
 
-This is the same pattern as before: never trust that the model followed the prompt's rules perfectly. Module 3 already showed it — `verify.ts` re-checked generated test code the same way. Here the stakes are higher: this is about whether the *application itself* is wrong, not a test file. If the model somehow returned a patch alongside an `application_bug` classification anyway, the code silently discards it — before the diagnosis ever reaches a report or a human. A real application defect always gets reported and explained, never silently patched around.
+This is the same pattern as before: never trust that the model followed the prompt's rules perfectly. Part 3 already showed it — `verify.ts` re-checked generated test code the same way. Here the stakes are higher: this is about whether the *application itself* is wrong, not a test file. If the model somehow returned a patch alongside an `application_bug` classification anyway, the code silently discards it — before the diagnosis ever reaches a report or a human. A real application defect always gets reported and explained, never silently patched around.
 
 **A second, independent check runs even when a fix *is* allowed.** `sanitizeStructuredFix()` doesn't just trust the shape of the JSON — it re-validates a model-proposed fix against real constraints. The target `filePath` must resolve to exactly one of the scenario's own known files: its `.feature` file, or one of its `.steps.ts` files — never an arbitrary path the model might have invented. `oldText` can't be empty. And `oldText` can't equal `newText`, since that would be a no-op fix. Anything that fails one of these checks doesn't crash the run — it just quietly becomes "no machine-applicable fix," and the human-readable `proposedPatch`/`recommendedAction` is used instead.
 
@@ -94,4 +94,4 @@ Only once typecheck passes does the code actually re-run the scenario for real. 
 
 ---
 
-*Next module: Kafka integration — best-effort publish, and what actually happens if the broker is down.*
+*Next part: Kafka integration — best-effort publish, and what actually happens if the broker is down.*
