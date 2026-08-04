@@ -34,7 +34,9 @@ Four pieces, alternating between "code decides" and "human decides":
 
 This is the "propose → approve → propose → approve → execute" shape, applied twice in a row — the same pattern Module 5 will show you already exists in the E2E Agent (diagnose → human approval → apply a fix), just used one step earlier in the pipeline here.
 
-![The Generate Agent pipeline, six steps, color-coded by who decides: deterministic code (blue), a real LLM call (purple, the only step that costs money), or a human (green)](pipeline-overview-en.png)
+![The Generate Agent pipeline, six steps, color-coded by who decides: deterministic code (blue), a real LLM call (purple, the only step that costs money), or a human (green)](
+<img width="1600" height="1558" alt="pipeline-overview-en" src="https://github.com/user-attachments/assets/41ceedf0-237f-4069-8bda-a6b7c7038b7d" />
+)
 
 ## 3. Stage 1 — deterministic grouping, no AI
 
