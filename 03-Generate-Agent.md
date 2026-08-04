@@ -1,4 +1,4 @@
-# Module 3: The Generate Agent
+# Part 3: The Generate Agent
 
 Project: Agentic QA Platform
 Files this module is about:
