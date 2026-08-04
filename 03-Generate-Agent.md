@@ -130,7 +130,7 @@ The endpoints loop (lines 70–84) builds an `orders` entity from `/orders`, `/o
 
 Then the tables loop (lines 86–99) processes `OrderItem`. `splitWords()` (lines 28–35) turns it into `["order", "item"]` via the lowercase-to-uppercase boundary regex, and both words are already singular. The merge check (line 89) asks: does *any* existing entity's word set contain `"order"` or `"item"`? The `orders` entity has both — `"order"` from the REST paths themselves, and `"item"` specifically from `/orders/{id}/items`, not from another table. So yes, `OrderItem` merges into `orders` — and it would still merge even if the word `"order"` alone didn't overlap, purely because of that endpoint-derived `"item"`.
 
-![Flowchart tracing how OrderItem and OrderStatusHistory both merge into the "orders" entity, with group.ts line references on each step](entity-merge-flow-en.png)
+![Flowchart tracing how OrderItem and OrderStatusHistory both merge into the "orders" entity, with group.ts line references on each step](https://github.com/user-attachments/assets/7b170ca8-a201-4932-9722-1443de3a2619)
 
 One honest bonus finding from doing this by hand: `OrderStatusHistory` also merges into `orders` (via `"order"` and the same mis-singularized `"statu"`), and `singularize("status")` actually produces `"statu"` — the function's own comment (line 37) admits it's "deliberately naive." That mistake is harmless here only because it's applied identically on both sides of every comparison (once to the endpoint-derived word, once to the table-derived word) — a wrong-but-consistent transformation still matches correctly, which is worth noticing rather than assuming every heuristic detail here is linguistically precise.
 
