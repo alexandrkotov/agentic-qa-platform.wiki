@@ -125,36 +125,7 @@ This is exactly the mistake reproduced in the "Try it yourself" exercise below.
 
 This is a **known, admitted compromise**, not a clean abstraction — the code comment says outright that it's meant to stay confined to the one descriptor that actually needs it, instead of growing into a general-purpose mechanism. Good to remember for an interview: not every part of a working system is "elegant," and it's fine — even a sign of maturity — to say so about your own code.
 
-## 6. Try it yourself
-
-1. Open `orderflow.json` and `kafka-demo.json` side by side. `kafka-demo.json` has just one component — the smallest possible valid descriptor.
-2. Open `components/kafka.ts` and `components/restApi.ts`. Confirm: kafka.ts defines `mcpServers()` (spins up a separate process); restApi.ts defines `tools()` (a plain function). Neither file defines both.
-3. Break something on purpose. Copy `orderflow.json`, duplicate the `postgres` component so there are two, both *without* a `name` field, and run this from the `agent-service` folder:
-   ```bash
-   cd agent-service && npx tsx -e "import {parseSystemDescriptor} from './src/descriptor/schema.ts'; import {readFileSync} from 'fs'; parseSystemDescriptor(JSON.parse(readFileSync('descriptors/orderflow.json','utf-8')))"
-   ```
-   You should see a validation error pointing at the duplicate-name rule described above.
-
-### Check-in questions (answers below — try to answer first before reading them)
-
-**Q1.** If you added a *second* `web-ui` component to `orderflow.json` with `name: "admin-ui"`, what would the tool names for navigating it look like in the agent's prompt?
-
-**Q2.** Why does this project *not* write its own small Kafka client function (the way it did for the REST API), and instead runs someone else's Kafka MCP server in Docker? What's the trade-off?
-
-**Q3.** In the builder type, `mcpServers()` and `tools()` are both optional, but `promptSection()` is required. Which of the four component types uses *neither* `mcpServers()` nor `tools()` — if any? Why would that even be allowed?
-
-<details>
-<summary>Answers — click to expand</summary>
-
-**A1.** The key would become `admin_ui` (hyphen stripped by `componentKey()`), so tool names would look like `admin_ui__navigate`, `admin_ui__snapshot`, etc. — same pattern as the existing `web_ui__*` tools, just with the new prefix.
-
-**A2.** Trade-off: writing your own Kafka client means more code to write, test, and keep working as the Kafka protocol/library changes — but it runs in-process, no Docker needed, and startup is instant. Reusing the existing MCP server means no Kafka-specific code to maintain in this project at all, but it costs container startup time on every run, and you're depending on a third party to keep that server working and secure. This project chose "reuse" for Kafka, the same as Postgres and web browsing, because a solid community MCP server already existed — same reasoning as the general MCP-vs-custom-tool trade-off in section 4.
-
-**A3.** Check `postgresBuilder`, `restApiBuilder`, `kafkaBuilder`, and `webUiBuilder` yourself — as of this writing, every one of the four *does* define either `mcpServers()` or `tools()`, so none is prompt-only today. The type allows both to be optional because nothing stops a future component type from being pure documentation/instructions with no new tool at all (e.g. a component that just tells the agent "here are some general notes about this environment" without granting any new ability) — the type system leaves room for that case even though no current builder uses it.
-
-</details>
-
-## 7. Key files at a glance
+## 6. Key files at a glance
 
 | File | Role |
 |---|---|
