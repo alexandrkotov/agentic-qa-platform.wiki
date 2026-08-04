@@ -10,7 +10,7 @@ Each page covers one part: what it does, why it's built that way, the trade-offs
 2. [Discovery Agent](02-Discovery-Agent) — the agentic tool-use loop that explores a live system and writes a report
 3. [Generate Agent](03-Generate-Agent) — a 3-stage pipeline (deterministic grouping → LLM-written Gherkin/step code → deterministic render/merge), plus a deterministic checker that verifies the generated code without AI
 4. [Test suite](04-Test-Suite) — playwright-bdd, locators, stability, real bugs found running it for real
-5. E2E Agent and guardrails — Suggest mode / Execute-with-approval *(coming soon)*
+5. [E2E Agent and guardrails](05-E2E-Agent-and-Guardrails) — Suggest mode / Execute-with-approval
 6. Kafka integration — best-effort publish, what happens if the broker is down *(coming soon)*
 7. CI — GitHub Actions, what's actually verified on a real runner *(coming soon)*
 8. Reporting — Cucumber JSON to HTML, served over nginx, and two real reporting bugs *(coming soon)*
