@@ -1,7 +1,7 @@
 # Part 3: The Generate Agent
 
 Project: Agentic QA Platform
-Files this module is about:
+Files this part is about:
 - [`agent-service/src/agents/generate/contract.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/agents/generate/contract.ts)
 - [`agent-service/src/agents/generate/group.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/agents/generate/group.ts)
 - [`agent-service/src/agents/generate/budget.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/agents/generate/budget.ts)
@@ -13,7 +13,7 @@ Files this module is about:
 - [`agent-service/src/agents/generate/reportSchema.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/agents/generate/reportSchema.ts)
 - [`agent-service/src/bootstrap/generateGroup.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/bootstrap/generateGroup.ts), [`generateSpec.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/bootstrap/generateSpec.ts), [`generateRender.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/bootstrap/generateRender.ts)
 
-*(This module replaces an earlier version. The Generate Agent originally worked from one hardcoded list of domains and scenario names, written by hand for this one app. It was redesigned into the general, multi-stage pipeline described below — this document describes the current design, not the old one.)*
+*(This part replaces an earlier version. The Generate Agent originally worked from one hardcoded list of domains and scenario names, written by hand for this one app. It was redesigned into the general, multi-stage pipeline described below — this document describes the current design, not the old one.)*
 
 ---
 
@@ -32,7 +32,7 @@ Four pieces, alternating between "code decides" and "human decides":
 5. **A human approves** (or edits) the generated code.
 6. **Stage 3 — render** (`render.ts` + `merge.ts`): plain code, no AI — writes the approved content to disk, stitching any split pieces back into one file per group.
 
-This is the "propose → approve → propose → approve → execute" shape, applied twice in a row — the same pattern Module 5 will show you already exists in the E2E Agent (diagnose → human approval → apply a fix), just used one step earlier in the pipeline here.
+This is the "propose → approve → propose → approve → execute" shape, applied twice in a row — the same pattern Part 5 will show you already exists in the E2E Agent (diagnose → human approval → apply a fix), just used one step earlier in the pipeline here.
 
 ![The Generate Agent pipeline, six steps, color-coded by who decides: deterministic code (blue), a real LLM call (purple, the only step that costs money), or a human (green)](https://github.com/user-attachments/assets/41ceedf0-237f-4069-8bda-a6b7c7038b7d)
 
@@ -67,7 +67,7 @@ Neither side is free. Bigger batches are cheaper and faster but riskier per call
 
 ## 5. Stage 2 — the interesting part: real code, and a real safety net
 
-This is where the design went further than a first sketch of "propose a structured spec, then template it into code" might suggest. Instead of a JSON specification that a deterministic template turns into code, Stage 2 has the LLM write the **actual, final** `.feature` and `.steps.ts` text directly — real Gherkin, real Playwright calls, real database queries — one call per file, with zero tools attached (the same `mcpServers: []` / `tools: []` / `maxIterations: 5` shape from Module 2).
+This is where the design went further than a first sketch of "propose a structured spec, then template it into code" might suggest. Instead of a JSON specification that a deterministic template turns into code, Stage 2 has the LLM write the **actual, final** `.feature` and `.steps.ts` text directly — real Gherkin, real Playwright calls, real database queries — one call per file, with zero tools attached (the same `mcpServers: []` / `tools: []` / `maxIterations: 5` shape from Part 2).
 
 **The cost of going freeform.** An earlier, template-based design had a *structural* guarantee: a Gherkin step's text could never fail to match its own step definition, because both were built from the same source data. Free-form generation loses that guarantee completely — nothing stops the model from writing a Gherkin line that matches no step definition in the same file, or two step definitions that ambiguously both match the same text.
 
@@ -88,9 +88,9 @@ A small, separate JSON file sits next to each descriptor (`orderflow.json` → `
 - *"PATCH /orders/{id}/status returns a JSON ARRAY of two objects... NOT a single order object. Do not assert a body field against its top-level response"* — a real API-shape detail a human caught by testing, not something a report could infer from endpoint metadata alone.
 - *"This is ONE scenario covering TWO cases (zero and negative)... price=0 is VALID... a negative price is INVALID"* — found by reading the real application's validation code directly, not guessed.
 
-**A Correction is a different tool from the E2E Agent's own patch (Module 5) — the choice between them is a real trade-off, not just convenience.** The E2E Agent's `structuredFix` edits an already-rendered file directly. It's free, instant, and surgically precise — but it's a one-off change to that one file, nothing more. A Correction never touches a file at all. It's a fact that only takes effect the next time Stage 2 actually regenerates that scenario's group — a paid Claude call, one that can reshape the rest of that group's file too, not just the one line that was wrong. The two aren't interchangeable. A hand-applied E2E Agent patch leaves no record anywhere Stage 2 can see. If that group is ever regenerated later for an unrelated reason — say, a Correction added for a sibling scenario in the same group — the earlier patch is silently gone, overwritten by a fresh generation that never knew it existed. A Correction survives that same regeneration by design, since it's re-applied from scratch on every run. The real choice isn't which is more convenient right now. It's whether a fix is a one-time nuisance, or a fact durable enough to matter on every future generation.
+**A Correction is a different tool from the E2E Agent's own patch (Part 5) — the choice between them is a real trade-off, not just convenience.** The E2E Agent's `structuredFix` edits an already-rendered file directly. It's free, instant, and surgically precise — but it's a one-off change to that one file, nothing more. A Correction never touches a file at all. It's a fact that only takes effect the next time Stage 2 actually regenerates that scenario's group — a paid Claude call, one that can reshape the rest of that group's file too, not just the one line that was wrong. The two aren't interchangeable. A hand-applied E2E Agent patch leaves no record anywhere Stage 2 can see. If that group is ever regenerated later for an unrelated reason — say, a Correction added for a sibling scenario in the same group — the earlier patch is silently gone, overwritten by a fresh generation that never knew it existed. A Correction survives that same regeneration by design, since it's re-applied from scratch on every run. The real choice isn't which is more convenient right now. It's whether a fix is a one-time nuisance, or a fact durable enough to matter on every future generation.
 
-Put differently: Corrections isn't where the iteration loop actually happens. It's a one-time input, consumed at one specific generation event. The real closed loop — diagnose, fix, retest, repeat — starts only *after* that. It's the E2E Agent's territory (Module 5), working directly on the file that's already been rendered.
+Put differently: Corrections isn't where the iteration loop actually happens. It's a one-time input, consumed at one specific generation event. The real closed loop — diagnose, fix, retest, repeat — starts only *after* that. It's the E2E Agent's territory (Part 5), working directly on the file that's already been rendered.
 
 ## 7. Merge — reconciling split pieces, and a real bug it caused
 
@@ -122,4 +122,4 @@ Everything is file-based underneath, whether it's driven from the command line o
 
 ---
 
-*Next module: Test suite — how the generated Playwright/BDD tests actually run, and the real bugs a full live run surfaced.*
+*Next part: Test suite — how the generated Playwright/BDD tests actually run, and the real bugs a full live run surfaced.*
