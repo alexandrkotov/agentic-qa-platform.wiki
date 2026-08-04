@@ -1,4 +1,4 @@
-# Module 4: The test suite
+# Part 4: The test suite
 
 Project: Agentic QA Platform
 Files this module is about:
