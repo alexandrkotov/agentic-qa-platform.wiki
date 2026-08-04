@@ -1,4 +1,4 @@
-# Module 2: The Discovery Agent
+# Part 2: The Discovery Agent
 
 Project: Agentic QA Platform
 Files this module is about:
