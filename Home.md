@@ -15,7 +15,7 @@ Each page covers one part: what it does, why it's built that way, the trade-offs
 7. [CI](07-CI) — GitHub Actions, what's actually verified on a real runner
 8. [Reporting](08-Reporting) — Cucumber JSON to HTML, served over nginx, and two real reporting bugs
 9. [Workbench](09-Workbench) — the 4-tab web app (Discovery/Analysis/Test Suite/E2E) and its "run it from the browser" pattern
-10. Analysis Agent — generates architecture/ER diagrams and UI-inventory/sequence-flow/business-workflow models *(coming soon)*
+10. [Analysis Agent](10-Analysis-Agent) — five diagrams from one discovery report: two built mechanically, three from Claude's structured proposals rendered by a separate, LLM-free step
 
 ## Beyond the parts
 
