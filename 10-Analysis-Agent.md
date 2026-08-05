@@ -35,7 +35,7 @@ All five diagrams — the two below and the three covered in the next two sectio
 
 **Architecture needs no LLM call either, but it makes one honest, stated assumption.** `renderArchitectureDiagram()` looks at which components have `.uiPages`/`.endpoints`/`.tables`/`.topic(s)` and draws a generic three-layer shape — UI → API → DB, API → Kafka — for whichever of those actually exist. The comment says exactly what this is: "a standard-architecture assumption, not a claim the report verified," the same kind of inference the ER diagram already makes for foreign keys. Look closely at the real rendered diagram for orderflow and you can see that assumption in action — the Kafka component here is a `kafka-consumer` type, meant for *watching* a topic, not producing to it — yet the arrow still points API → Kafka, the same direction the code always draws regardless of which specific Kafka component type it's looking at:
 
-![The real, live-rendered architecture diagram for orderflow — Web UI, REST API, Postgres, and a kafka-consumer component, with the API-to-Kafka edge drawn from the same standard-shape assumption every architecture diagram gets, not a fact the report itself verified](analysis-architecture.png)
+![The real, live-rendered architecture diagram for orderflow — Web UI, REST API, Postgres, and a kafka-consumer component, with the API-to-Kafka edge drawn from the same standard-shape assumption every architecture diagram gets, not a fact the report itself verified](https://github.com/user-attachments/assets/caf7fcad-946d-48bb-8bf2-b3c230abd636)
 
 ## 4. Three real design decisions in `render.ts`, worth knowing about Mermaid itself
 
