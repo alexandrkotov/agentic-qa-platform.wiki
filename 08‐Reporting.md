@@ -43,7 +43,7 @@ That's the whole point: something with real client-side state — like the faile
 
 ## 3. One nginx container serves three completely different things
 
-![One nginx container, two ports, three destinations: the report service's two server blocks, their routes, and the two real gotchas found fixing the /usage redirect and the try_files empty-directory trap](nginx-routing-en.png)
+![One nginx container, two ports, three destinations: the report service's two server blocks, their routes, and the two real gotchas found fixing the /usage redirect and the try_files empty-directory trap](https://github.com/user-attachments/assets/0aeef4d4-018e-4efc-aee2-3df6ac01c09b)
 
 `docker-compose.yml`'s `report` service serves three different things: the Cucumber HTML report, the AI usage log, and a hub page linking out to every service in the project. It's one plain `nginx:alpine` image. But it mounts three unrelated directories read-only. And it maps two different host ports to two different internal ports: `8080:80` for the reports, `80:8000` for the hub page.
 
