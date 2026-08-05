@@ -31,17 +31,17 @@ A discovery report is real data, but it's JSON — nobody reads a 500-line JSON 
 
 **Architecture needs no LLM call either, but it makes one honest, stated assumption.** `renderArchitectureDiagram()` looks at which components have `.uiPages`/`.endpoints`/`.tables`/`.topic(s)` and draws a generic three-layer shape — UI → API → DB, API → Kafka — for whichever of those actually exist. The comment says exactly what this is: "a standard-architecture assumption, not a claim the report verified," the same kind of inference the ER diagram already makes for foreign keys. Look closely at the real rendered diagram for orderflow and you can see that assumption in action — the Kafka component here is a `kafka-consumer` type, meant for *watching* a topic, not producing to it — yet the arrow still points API → Kafka, the same direction the code always draws regardless of which specific Kafka component type it's looking at:
 
-![The real, live-rendered architecture diagram for orderflow — Web UI, REST API, Postgres, and a kafka-consumer component, with the API-to-Kafka edge drawn from the same standard-shape assumption every architecture diagram gets, not a fact the report itself verified](analysis-architecture.png)
+![The real, live-rendered architecture diagram for orderflow — Web UI, REST API, Postgres, and a kafka-consumer component, with the API-to-Kafka edge drawn from the same standard-shape assumption every architecture diagram gets, not a fact the report itself verified](https://github.com/user-attachments/assets/9a03e727-a88f-4062-ab7a-dea51143c651)
 
 ## 4. Three real design decisions in `render.ts`, worth knowing about Mermaid itself
 
 **A forbidden transition still needs to be a real edge, because Mermaid's `stateDiagram-v2` has no way to draw a "crossed-out" edge.** `renderStateDiagram()` draws it as a normal transition between the two already-existing states, with the label prefixed `✗ Forbidden — <reason>` to carry the meaning Mermaid itself has no syntax for. Guards and invariants don't become graph edges at all — a guard isn't necessarily tied to one state, and forcing it into the diagram would be more misleading than useful — so they come back as plain text lists the caller renders alongside the diagram instead. The real, live-rendered result for orderflow's `Order` entity shows both at once:
 
-![The real, live-rendered business workflow diagram for orderflow's Order entity — a forbidden transition drawn as a real, labeled edge (Mermaid has no other way to express it), with guards and invariants rendered as separate text lists below the diagram itself](analysis-workflow-clean.png)
+![The real, live-rendered business workflow diagram for orderflow's Order entity — a forbidden transition drawn as a real, labeled edge (Mermaid has no other way to express it), with guards and invariants rendered as separate text lists below the diagram itself](https://github.com/user-attachments/assets/a3962613-c633-415b-9e75-37040aef8bc6)
 
 **UI Inventory's in-place actions hit a real Mermaid layout limit, discovered the hard way.** The first attempt rendered each `in_place_action` as a self-loop edge on its own page node. That broke silently: Mermaid's flowchart layout only keeps the *last* self-loop when a node has more than one, dropping every earlier one with no warning. The fix lists every in-place action directly inside its page's own node label instead — no edges at all for these, just text — which has no such limit and scales to any number of actions:
 
-![The real, live-rendered UI navigation flow for orderflow — in-place actions listed inside each page's own node label, not as self-loop edges, because Mermaid silently drops every self-loop but the last one on a node](analysis-ui-inventory-clean.png)
+![The real, live-rendered UI navigation flow for orderflow — in-place actions listed inside each page's own node label, not as self-loop edges, because Mermaid silently drops every self-loop but the last one on a node](https://github.com/user-attachments/assets/37122ac2-3706-47e8-bad0-ba043e6f68fb)
 
 ## 5. The same propose → approve pattern for Business workflow, UI flow, and Sequence flow — with one real gap compared to Parts 3 and 5
 
@@ -49,7 +49,7 @@ Business workflow, UI flow, and Sequence flow all follow the exact same shape al
 
 Here's the real result for Sequence flow — the "Submit DRAFT order" scenario's trace for orderflow:
 
-![The real, live-rendered sequence diagram for the "Submit DRAFT order" scenario in orderflow — a full UI → API → DB → Kafka trace for one real scenario](analysis-sequence-clean.png)
+![The real, live-rendered sequence diagram for the "Submit DRAFT order" scenario in orderflow — a full UI → API → DB → Kafka trace for one real scenario](https://github.com/user-attachments/assets/978d7de9-9d5b-4333-a3e9-daf5239f4821)
 
 Each participant — `User`, `Web ui`, `Rest api`, and so on — gets drawn twice, one box at the top and one at the bottom, connected by a single vertical lifeline. That's not this project's own choice; it's Mermaid's own default behavior for `sequenceDiagram`, so the diagram stays readable from either end without scrolling back up — which matters most on a long diagram.
 
