@@ -10,6 +10,8 @@ Files this part is about:
 - [`agent-service/Dockerfile.workbench`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/Dockerfile.workbench)
 - [`agent-service/docker-entrypoint.sh`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/docker-entrypoint.sh)
 - [`docker-compose.yml`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/docker-compose.yml) (the `workbench` service)
+- [`agent-service/src/bootstrap/deployTarget.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/bootstrap/deployTarget.ts) (Deploy target)
+- [`agent-service/src/bootstrap/probeTarget.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/bootstrap/probeTarget.ts) (Propose components)
 
 ---
 
@@ -81,7 +83,21 @@ Checking `/proc/1`'s own owner directly showed something different: `node`, uid 
 
 It needed one manual `chown` — the first time only. A volume created fresh under the new setup never hits this at all.
 
-## 7. Key files at a glance
+## 7. Deploy target and Propose components — bringing in a system this platform has never seen
+
+Every earlier part used **OrderFlow**, the app this project ships with. Writing a System Descriptor by hand for a brand-new target is real work, though. Discovery's Deploy target button removes almost all of that work, for one specific case: a target that already ships its own `docker-compose.yml`.
+
+**Deploy target clones that repo and runs its compose file for real.** It goes through the same Docker socket the Kafka MCP server already uses (Part 4). It reuses whatever host ports the target's own compose file asks for. It only picks a different port when the one it wants is already taken. `bootstrap/deployTarget.ts` does the actual work. The button itself is just a thin NDJSON-streamed wrapper over it — the same "browser calls the same code the CLI would" pattern from Section 2.
+
+**Once a deploy is up, Propose components looks at what's actually running and drafts a descriptor from it.** This step makes no AI call. It reads the same port map the deploy already wrote to disk. It also makes a handful of real HTTP requests. From those two sources, it proposes `web-ui`/`rest-api`/`sqlite`/`postgres` components wherever it finds something that matches.
+
+A database with no port published to the host comes back honestly labeled "couldn't auto-detect." So does an engine this platform has no component type for yet. Nothing here gets guessed at. A human still reviews and saves every proposal — the same propose-then-confirm shape every other agent output in this project already uses.
+
+**A real, useful side effect of this design: several targets can run at the same time, with zero conflict.** Each deploy gets its own Docker network. Each deploy also gets its own set of host ports, picked independently of any other target's. Nothing in the design assumes only one target is ever live.
+
+This wasn't planned — it was confirmed by accident. wger, a 7-service Django app, and Uptime Kuma stayed fully deployed at once for real stretches of this project's own development. Neither one was ever told to coexist deliberately. It just worked, because nothing stops it from working.
+
+## 8. Key files at a glance
 
 | File | Role |
 |---|---|
@@ -93,6 +109,8 @@ It needed one manual `chown` — the first time only. A volume created fresh und
 | [`agent-service/Dockerfile.workbench`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/Dockerfile.workbench) | Bakes in `src/`, Debian base for Playwright, Docker-outside-of-Docker via the `docker` CLI |
 | [`agent-service/docker-entrypoint.sh`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/docker-entrypoint.sh) | Starts as root just long enough to fix docker.sock group access, then drops to `node` via `setpriv` |
 | [`docker-compose.yml`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/docker-compose.yml) | The `workbench` service — data-only bind mounts, the `playwright-browsers` volume (now under `/home/node`), the container-start browser reinstall |
+| [`agent-service/src/bootstrap/deployTarget.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/bootstrap/deployTarget.ts) | Clones a target's own `docker-compose.yml` and runs it for real, remapping only the ports that actually conflict |
+| [`agent-service/src/bootstrap/probeTarget.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/bootstrap/probeTarget.ts) | Mechanically probes a live deploy and drafts descriptor components from what it finds — no AI call |
 
 ---
 
