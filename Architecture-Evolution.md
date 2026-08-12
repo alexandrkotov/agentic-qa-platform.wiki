@@ -1,257 +1,279 @@
-# Architecture Evolution
+# Эволюция архитектуры
 
-Project: Agentic QA Platform
+Проект: Agentic QA Platform
 
-This isn't one of the numbered parts — it's a running record of how key pieces of this system actually changed shape over time, and why. Each entry follows the same shape: what it was, what changed, why, and how the change was actually verified — not just built and assumed to work.
-
----
-
-## 1. Generate Agent: one hardcoded list → a general pipeline
-
-**What it was.** The original Generate Agent was a single hardcoded array of test scenarios, written by hand for this one app. Adding a new scenario, or pointing the same code at a different system, meant editing that array directly. There was no path from "here's a running system" to "here's a test suite" that didn't go through a person writing scenarios by hand first.
-
-**What changed.** A general, 3-stage pipeline, covered in full in [Part 3](03-Generate-Agent):
-1. A deterministic step groups scenarios by matching them against the target system's own REST paths and database tables — no AI, no LLM call, just pattern-matching real discovery data. A human approves the grouping.
-2. One Claude call per group writes real Gherkin and real Playwright step code directly — not a template filled in, not an intermediate DSL. A human approves that too.
-3. A final deterministic step renders and merges everything to disk.
-
-A separate, fully deterministic checker (`verify.ts`) parses the generated code with the real TypeScript compiler. It matches step patterns with the real Cucumber-expression library — the same libraries the test framework itself uses at runtime. It rejects anything that wouldn't actually run correctly, before a human ever reviews it.
-
-**Why.** The old hardcoded array couldn't generalize past the one app it was written for.
-
-Going freeform on code generation — real Gherkin/Playwright text instead of a constrained template — also introduced a real risk the old design never had. Nothing guaranteed a generated step's text still matched its own step definition. `verify.ts` exists specifically to close that gap with real tools, not a second LLM call grading the first one's work.
-
-**How verified.** Not just a passing typecheck.
-
-A real multi-round debugging pass against the actual generated suite surfaced and fixed six distinct real bugs:
-- a locator misused for an absence-assertion
-- two unlabeled `<select>` elements
-- native-`<select>` interaction needing Playwright's own `selectOption()` instead of click-based interaction
-- a hardcoded `localhost` API URL that broke inside the containerized test browser
-- the Chrome/`.app`-gTLD HSTS collision
-
-That last one is a browser-only quirk. It was independently rediscovered twice in this repo before someone noticed it had already been solved once elsewhere.
-
-All six were confirmed together with a full, real "Run tests" pass: 29/29 scenarios green.
-
-A separate bug turned up after that: duplicate `Before`/`After` hook registrations after merging budget-split pieces back together. The user spotted it themselves, noticing "Before" appear 2-3× per scenario in the real Cucumber HTML report. It was root-caused and fixed in `merge.ts`, confirmed with a synthetic two-piece test, then confirmed again with a real report inspection.
+Это не одна из пронумерованных частей курса, а отдельная запись о том, как некоторые ключевые части этой системы менялись со временем — и почему. Каждая запись построена по одной и той же схеме: как было устроено раньше, что изменилось, почему это понадобилось, и как изменение реально проверили — не просто написали код и понадеялись, что он работает.
 
 ---
 
-## 2. The Workbench: a JSON editor → a 4-tab app with live progress
+## 1. Generate Agent: от жёсткого списка — к общему конвейеру
 
-**What it was.** A plain descriptor-JSON editor at `:4400` — create/edit/delete a descriptor, nothing else. Discovery, test generation, and the E2E agent were all CLI-only.
+**Как было.** Первая версия Generate Agent представляла собой один жёстко заданный массив тестовых сценариев, написанный вручную под единственное приложение этого проекта. Чтобы добавить новый сценарий — или направить тот же код на другую систему — нужно было редактировать этот массив напрямую. Пути от «вот работающая система» к «вот набор тестов» без участия человека, вручную придумывающего сценарии, попросту не существовало.
 
-**What changed.** Covered in full in [Part 9](09-Workbench): a 4-tab app — Discovery, Analysis, Test Suite, E2E. Each tab lets a browser drive the exact same functions the CLI already calls, not a reimplementation. Long-running agent calls stream live progress over NDJSON instead of leaving the browser sitting on a blank screen for minutes.
+**Что изменилось.** Общий конвейер из трёх стадий, подробно разобранный в модуле 3:
+1. Детерминированный шаг группирует сценарии, сопоставляя их с реальными REST-путями и таблицами базы данных целевой системы — без всякого ИИ, чистое сопоставление с данными discovery-отчёта. Человек утверждает эту группировку.
+2. Один вызов Claude на каждую группу пишет настоящий Gherkin и настоящий код шагов Playwright напрямую — не шаблон с подстановками, не промежуточный DSL. Человек утверждает и это.
+3. Финальный детерминированный шаг собирает всё воедино и записывает на диск.
 
-**Why.** The underlying agents — Discovery, Generate, E2E — were already real and already worked from the terminal. The gap was that using them meant SSH-ing in or running commands locally, not something a browser-only reviewer could do.
+Отдельный, полностью детерминированный проверяющий модуль (`verify.ts`) разбирает сгенерированный код настоящим компилятором TypeScript. Он же сопоставляет шаблоны шагов настоящей библиотекой Cucumber-выражений — теми же самыми библиотеками, которые сам фреймворк тестирования использует во время выполнения. И отклоняет всё, что реально не заработало бы, ещё до того, как это увидит человек.
 
-The `ClaudeProvider`/`runDiscoveryForDescriptor()`/etc. functions the CLI calls were already the right shape to reuse. The Workbench's job was exposing them, not rebuilding them.
+**Почему.** Старый жёсткий массив не мог работать ни с чем, кроме одного приложения, под которое был написан. Переход к свободной генерации кода — настоящий текст Gherkin и Playwright вместо шаблона с ограниченными подстановками — принёс и новый риск, которого не было раньше: ничто больше не гарантировало, что текст сгенерированного шага теста совпадает со своим же определением. `verify.ts` существует именно для того, чтобы закрыть этот разрыв реальными инструментами, а не вторым вызовом LLM, который бы просто оценивал работу первого.
 
-**How verified.** Live, repeatedly, against the real Docker/Playwright/Claude stack — not a mocked backend.
+**Как проверено.** Не просто прохождением проверки типов.
 
-The E2E tab specifically required a real backend refactor: `apply.ts` split into a thin CLI wrapper plus a shared `applyCore.ts`, reused by both the CLI and the new `/api/e2e/*` routes. That split was checked for CLI-vs-web behavioral equivalence directly, not assumed identical just because the code was shared.
+Несколько реальных раундов отладки против настоящего сгенерированного набора тестов нашли и исправили шесть разных реальных багов:
+- неверно использованный локатор для проверки отсутствия элемента;
+- два `<select>` без доступного имени;
+- взаимодействие с нативным `<select>` через клики вместо собственного метода Playwright `selectOption()`;
+- захардкоженный адрес API `localhost`, ломавшийся внутри контейнеризованного тестового браузера;
+- столкновение Chrome с доменной зоной `.app`.
 
-Several rounds of real user-driven UX fixes followed initial delivery, each one caught by actually using the tool, not by re-reading the code:
-- a live "N of total" run counter
-- a friendlier message when a fix's target text was already gone, because a sibling scenario's shared step had already fixed it
-- Results clearing between runs instead of silently accumulating
+Последний баг — особенность исключительно на стороне браузера. В этом репозитории её независимо переоткрывали дважды, прежде чем кто-то заметил, что её уже решили однажды в другом месте.
 
----
+Все шесть подтверждены вместе одним настоящим прогоном «Run tests»: 29 из 29 сценариев прошли.
 
-## 3. The Workbench container: running as root → a real non-root fix
-
-**What it was.** The `workbench` container ran entirely as root. This was a known, named gap for a while before anyone closed it. Anything the container wrote to a bind-mounted host directory — descriptors, reports, generated tests — came back owned by root on the host, breaking normal host-side CLI use of those same files.
-
-**What changed.** `docker-entrypoint.sh` starts the container as root only long enough to do one thing.
-
-First it reads the real group id of the bind-mounted `/var/run/docker.sock`. That id varies by host and is only inspectable once the socket is actually mounted, at container start — it can't be hardcoded once and forgotten. Then it creates a matching group if one doesn't already exist. Then it hands off via `setpriv` to the base image's built-in, non-root `node` user.
-
-No wrapper process is left running as root. Signal handling reaches the real process exactly as if it had started unprivileged in the first place.
-
-**Why.** The container genuinely needs group access to the Docker socket. It needs that to spawn `docker run` for the Kafka MCP server during a real Discovery call.
-
-That's the actual reason the socket is mounted at all. And the actual reason a plain `USER node` line in the Dockerfile wasn't enough on its own.
-
-**How verified.** Live — and in a way that caught a real, easy-to-get-wrong gotcha.
-
-`docker exec ... id` still reports root after the fix, which looks like a failure at first. It isn't: that's just `docker exec`'s own default exec user (root, absent a `USER` line in the Dockerfile). It's completely independent of what the container's actual PID 1 process dropped to.
-
-Checking `/proc/1`'s own owner directly showed the real answer: `node`, uid 1000. A real `docker ps` succeeded through the new group against the host daemon. A file written through the descriptor API came back owned by the real host user, not root.
-
-There was one migration-only snag. A named volume that already existed from before the fix — the Playwright browser cache — had root-owned contents. Those didn't fix themselves just because the container's own user changed underneath it. It needed one manual `chown`, a one-time cost that a volume created fresh under the new setup never hits.
+Отдельный баг нашёлся уже после этого: дублирующиеся регистрации хуков `Before`/`After` после слияния разбитых на части сгенерированных кусков. Пользователь заметил его сам — увидел «Before» по два-три раза на сценарий в настоящем HTML-отчёте Cucumber. Баг был найден и исправлен в `merge.ts`, подтверждён синтетическим тестом на двух кусках, а затем ещё раз — прямым осмотром настоящего отчёта.
 
 ---
 
-## 4. Analysis tab: an independent report picker per block → one shared selector
+## 2. Workbench: от редактора JSON — к приложению с четырьмя вкладками
 
-**What it was.** Each block on the Analysis tab had its own independent report dropdown — Architecture, Entity relationships, UI Inventory, Sequence flow, Business workflow (API Inventory didn't exist yet at this point). Nothing stopped one block from quietly pointing at a different discovery report than the others. The whole tab's premise, covered in [Part 10](10-Analysis-Agent), is looking at one system from several angles.
+**Как было.** Простой редактор JSON-дескрипторов на порту `:4400` — создать, отредактировать, удалить дескриптор, и больше ничего. Discovery, генерация тестов и E2E-агент существовали только в виде команд терминала.
 
-**What changed.** One shared `#report-select` at the top of the page. Every block's render/show logic reads from it.
+**Что изменилось.** Подробно разобрано в модуле 9: приложение с четырьмя вкладками — Discovery, Analysis, Test Suite, E2E. Каждая вкладка позволяет браузеру напрямую вызывать те же самые функции, которые уже вызывает CLI, а не заново их реализует. Долгие вызовы агентов транслируют прогресс вживую через NDJSON вместо того, чтобы оставлять браузер на несколько минут перед пустым экраном.
 
-Switching the selector resets whatever was expanded for the previous report — the same collapse behavior each block already had on its own select, just wired to the one shared element instead of several separate ones.
+**Почему.** Сами агенты — Discovery, Generate, E2E — уже были настоящими и уже работали из терминала. Не хватало именно доступа из браузера, без необходимости заходить по SSH или запускать команды локально.
 
-When API Inventory was added later (a 6th block, its own entry below), it plugged straight into this same shared selector. No new decision was needed for that part at all.
+Функции вроде `ClaudeProvider` или `runDiscoveryForDescriptor()` уже вызывал CLI. Они изначально были правильной формы для повторного использования. Задача Workbench заключалась в том, чтобы их открыть, а не переписать заново.
 
-**Why.** The independent-select-per-block design looked like flexibility. It was actually a real, silent correctness trap.
+**Как проверено.** Вживую, многократно, на настоящем стеке Docker/Playwright/Claude — не на подменённом бэкенде.
 
-It looked like it let you compare different reports across blocks. But the UI never actually displayed diagrams side by side, so that comparison was never really possible. In practice the only realistic outcome was an accidental mismatch nobody noticed.
+Вкладка E2E потребовала настоящего рефакторинга бэкенда: `apply.ts` разделили на тонкую обёртку для CLI и общий `applyCore.ts`. Это разделение проверили именно на поведенческую эквивалентность CLI и браузера — не просто предположили, что раз код общий, значит и поведение одинаковое.
 
-A deliberate side-by-side comparison of the *same* diagram type across *two different* reports needed its own purpose-built UI instead — covered next.
-
-**How verified.** Live, via Playwright. First: selecting a report once and confirming every block renders — or reuses its already-approved model — for that same report. Then: switching the shared report and confirming every block collapses back to its pre-render state instead of showing stale output.
-
----
-
-## 5. Analysis tab: no way to compare two reports → per-block side-by-side comparison
-
-**What it was.** No way to compare two reports at all. The entry above closes the door on doing this by accident through independent selects. But the real, useful version of the idea — add a component to a descriptor, re-run discovery, see what actually changed in a diagram — still had no UI path once that door closed.
-
-**What changed.** A "Compare with another report…" toggle on each diagram block. It opens a second, fully independent panel next to the primary one — its own report select, its own render/show call, its own status line.
-
-Architecture, API Inventory, and Entity relationships render the comparison report directly — the same free, instant call the primary panel already makes. UI Inventory, Sequence flow, and Business workflow work differently: in compare mode they only ever load an already-approved model for the comparison report. There's no propose/Generate button inside the compare panel at all.
-
-**Why.** The obvious version of this feature would add a "Generate" button inside the compare panel too. But then opening a comparison could quietly trigger a second real Claude call, on top of whatever the primary panel already did.
-
-That's exactly the kind of unexpected cost this UI is otherwise careful to guard behind an explicit confirm-with-cost-warning step everywhere else it calls Claude.
-
-Comparison here is read-only by design: it shows what's already been reviewed and approved, not something new. That sidesteps the risk entirely, instead of adding yet another confirmation dialog to defend against it.
-
-**How verified.** Live. Architecture and Entity relationships rendered two genuinely different real discovery reports side by side.
-
-A real, visible schema-drift example turned up along the way: a Postgres enum type's name differed between two snapshots of the same system, visible directly in the ER diagram's own column-type text.
-
-The three paid panels correctly reported "no approved model yet" for a report that had none. They loaded the right approved model as soon as one existed for the comparison report.
+После первой поставки последовало несколько раундов реальных правок по UX. Каждую находил сам пользователь в живом использовании, а не при повторном чтении кода:
+- счётчик «N из total» во время прогона в реальном времени;
+- более понятное сообщение вместо непонятной ошибки, когда целевой текст исправления уже пропал — потому что соседний сценарий с общим шагом уже исправил то же самое;
+- очистка результатов между прогонами вместо молчаливого накопления карточек.
 
 ---
 
-## 6. Diagram zoom: two independent views → one synced dual-pane view
+## 3. Контейнер Workbench: работа от root — к настоящему исправлению
 
-**What it was.** Clicking either diagram in a comparison opened the same single-diagram zoom modal used everywhere else. One diagram at a time — panned and zoomed completely independently of the other.
+**Как было.** Контейнер `workbench` целиком работал от имени root. Это был известный, названный пробел, который какое-то время просто оставался открытым, пока его наконец не закрыли. Всё, что контейнер записывал в смонтированную с хоста директорию (дескрипторы, отчёты, сгенерированные тесты), оказывалось на хосте во владении root — и это ломало обычную работу с этими же файлами через CLI на хосте.
 
-Actually comparing two diagrams meant manually zooming and scrolling each one to roughly the same spot. And holding that alignment in your head.
+**Что изменилось.** `docker-entrypoint.sh` запускает контейнер от root ровно настолько, чтобы сделать одну вещь.
 
-**What changed.** Clicking a diagram while its block's comparison is open now opens a two-pane version of the same modal. Primary is always on the left, compare always on the right, regardless of which one was actually clicked.
+Сначала он читает реальный gid смонтированного сокета `/var/run/docker.sock`. Этот gid разный на разных машинах и узнаваем только в момент старта контейнера, когда сокет уже смонтирован — заранее его не захардкодишь. Затем создаёт соответствующую группу, если такой ещё нет. И передаёт управление через `setpriv` встроенному непривилегированному пользователю `node` из базового образа.
 
-Zoom is shared: one zoom level, applied to both panes' own natural size, so they always scale by the same proportion.
+Никакого дополнительного процесса от root после этого не остаётся. Обработка сигналов доходит до настоящего процесса точно так же, как если бы он с самого начала запустился без привилегий.
 
-Panning is deliberately **one-directional**, not mutual. Dragging or scrolling the primary pane carries the compare pane along by the same pixel delta. The compare pane itself is never watched, so it stays completely free to drag on its own.
+**Почему.** Контейнеру действительно нужен доступ к группе, владеющей сокетом Docker. Он нужен, чтобы запускать `docker run` для Kafka MCP-сервера во время настоящего вызова Discovery.
 
-**Why.** The obvious version of synced panning — both panes always drag each other — runs into two real problems.
+Это и есть настоящая причина, по которой сокет вообще смонтирован. И настоящая причина, по которой одной строки `USER node` в Dockerfile было бы недостаточно.
 
-First: two differently-shaped diagrams don't have a meaningful "same absolute position" to sync to — different entity counts, different column-name widths. Keeping them in lockstep would need percentage-of-scroll-range math that only approximately lines up real content.
+**Как проверено.** Вживую. И по пути обнаружилась реальная, легко неправильно истолковываемая ловушка.
 
-Second: two containers each driving the other risks a straightforward feedback loop.
+`docker exec ... id` после исправления всё равно показывает root — на первый взгляд похоже на провал. На самом деле это просто пользователь по умолчанию у самого `docker exec` (root, поскольку в Dockerfile нет строки `USER`). Он никак не связан с тем, до какого пользователя понизился настоящий процесс с PID 1.
 
-One-directional sync sidesteps both. The human manually drags the compare pane to whatever region actually corresponds to what they want to look at — establishing the correspondence themselves, which no algorithm could guess correctly for two genuinely different reports. From that point on, moving the primary pane just carries that same manual alignment forward instead of resetting it.
+Прямая проверка владельца `/proc/1` показала настоящий ответ: `node`, uid 1000. Настоящий `docker ps` прошёл через новую группу против демона на хосте. А файл, записанный через API дескрипторов, оказался во владении реального пользователя хоста, а не root.
 
-![Two real ER diagrams open side by side in the compare zoom modal — dragging the compare pane to a different region, then panning the primary pane, carries the compare pane along by the same delta while keeping the manually-chosen alignment](https://github.com/user-attachments/assets/f7497f2e-c504-4f74-b2b3-c179216bdd18)
-
-**How verified.** Live, with real mouse-drag simulation, not just reading the code.
-
-Dragging the primary pane moves the compare pane by an identical delta. Dragging the compare pane afterward leaves the primary untouched, and the compare pane's new position holds. Dragging the primary again continues from the compare pane's own manually-offset position rather than snapping it back.
-
-A real bug surfaced along the way and got fixed before this shipped. The two panes first rendered at genuinely different sizes for the same zoom percentage. It traced to a CSS flex-basis issue: the pane's `flex: 1 1 auto` let each side's own content set its preferred width before the split happened, and Mermaid's SVGs render at `width: 100%` of their container — so a lopsided initial split silently became a lopsided "natural size" baseline for the zoom math.
-
-Fixed with `flex: 1 1 0`, forcing a true 50/50 split independent of content. Confirmed live that both panes measure identical natural widths and stay identical through six zoom-in steps.
+Была одна ловушка, актуальная только при переходе. У уже существовавшего именованного тома — кеша браузера Playwright — содержимое было создано ещё во времена root. Оно само по себе не поменяло владельца только потому, что сменился пользователь контейнера. Потребовался один ручной `chown` — разовая цена, которую свежесозданный том под новой схемой уже не платит.
 
 ---
 
-## 7. Analysis tab: a sixth diagram, and a second mechanical one — API Inventory
+## 4. Вкладка Analysis: от независимых выборов отчёта в каждом блоке — к одному общему
 
-**What it was.** There was no complete list of REST endpoints anywhere on the tab. Architecture showed only a count — "17 endpoints," say. Sequence flow showed 1-3 endpoints per scenario, not the full surface.
+**Как было.** У каждого блока с диаграммами на вкладке Analysis был свой собственный, независимый выпадающий список с отчётами — Architecture, Entity relationships, UI Inventory, Sequence flow, Business workflow (API Inventory на тот момент ещё не существовал). Ничто не мешало одному блоку незаметно смотреть на другой discovery-отчёт, чем остальные. А вся идея вкладки, разобранной в модуле 10, — смотреть на одну систему с разных углов.
 
-**What changed.** A 6th diagram, API Inventory. `renderApiInventoryDiagram()` groups endpoints by resource — the path's first segment, so `/orders/{id}/status` lands in the same group as any other `/orders*`. Each group lists every endpoint's method, path, and description. There are no edges between groups: unlike UI Inventory's pages, endpoints don't have a "leads to" relationship with each other.
+**Что изменилось.** Один общий `#report-select` вверху страницы. Логика показа и рендера каждого блока читает отчёт именно из него.
 
-**Why.** This is the real reason the diagram is free, not paid like UI Inventory.
+Смена отчёта сбрасывает всё, что было развёрнуто для предыдущего. Это то же самое поведение сворачивания, что уже было у каждого блока по отдельности — просто теперь оно подключено к одному общему элементу вместо нескольких отдельных.
 
-`.endpoints[]` in the report already arrives fully structured — `{method, path, description}` — straight from a real, live Swagger spec the Discovery agent fetches during its own step (see `restApi.ts`). There's nothing to infer.
+Когда позже добавили API Inventory (шестой блок, отдельная запись ниже), он сразу подключился к этому же общему селектору. Никакого нового решения для этого принимать не пришлось.
 
-UI Inventory is different: Claude has to work out which action leads to which page. API Inventory has no equivalent task, so it stayed mechanical — joining Architecture and Entity relationships' category instead of UI Inventory's.
+**Почему.** Независимые выборы у каждого блока выглядели как гибкость. На деле это была настоящая, тихая ловушка для ошибок.
 
-**How verified.** Live. The diagram built real grouped boxes for a real report — `/`, `/customers`, `/products`, `/orders` — with real methods and descriptions.
+Формально казалось, что так можно сравнивать разные отчёты между блоками. Но интерфейс никогда не показывал диаграммы рядом друг с другом, так что такое сравнение всё равно не имело смысла. На практике единственным реальным следствием была случайная рассинхронизация, которую никто не замечал.
 
-Compare mode was checked too: a second real report rendered alongside it, correctly aligned thanks to the fix in entry 6. A genuine content difference even turned up between the two reports — the root endpoint's description text differed word for word.
+По-настоящему полезное сравнение — одного и того же типа диаграммы между *двумя разными* отчётами — требовало собственного, специально построенного интерфейса. Он разобран в следующем пункте.
 
----
-
-## 8. Deploying an external target: a `docker-compose` component
-
-**What it was.** No way to point this platform at a system it didn't already know how to run. Every existing target either ran through this project's own `docker-compose.yml`, or had to be started by hand, outside the platform entirely.
-
-**What changed.** A new `docker-compose` component type. A descriptor names a target's own compose repo — its own deploy manifest, not this project's. The Workbench's "Deploy target" action clones that repo and runs its own compose file for real, through the same Docker socket the Kafka MCP server already used.
-
-**Why.** Reusing the target's own compose file, instead of hand-writing a new one, means the platform never has to reverse-engineer how a system wants to run. It just runs it the way its own maintainers already documented.
-
-**How verified.** Live, repeatedly, against wger — a real 7-service Django app, cloned straight from its own repo. `include:`-flattening worked against wger's real, multi-file compose setup. A real port conflict (wger's own nginx wanted port 80, already taken by this project's own report service) was caught and remapped automatically, not by hand.
+**Как проверено.** Вживую, через Playwright. Сначала — выбор отчёта один раз: каждый блок либо строит диаграмму заново, либо переиспользует уже одобренную модель именно для этого отчёта. Потом — смена общего отчёта: все блоки сворачиваются обратно, а не показывают устаревший результат.
 
 ---
 
-## 9. Four new database engines, each built only once a real target needed it
+## 5. Вкладка Analysis: не было способа сравнить два отчёта — теперь у каждого блока есть сравнение рядом
 
-**What it was.** Only `postgres` had a component type. A target using any other database engine simply couldn't be explored — the same trust question ("does a real MCP server exist for this?") had never been asked for anything but Postgres.
+**Как было.** Сравнить два отчёта было попросту нечем. Предыдущий пункт закрыл дверь, через которую это раньше происходило случайно, через независимые селекторы. Но по-настоящему полезный сценарий всё равно оставался без какого-либо пути в интерфейсе: добавить компонент в дескриптор, перезапустить discovery, посмотреть, что реально изменилось на диаграмме.
 
-**What changed.** Four new component types. Each was added only once a real target using that engine was actually deployed — never built blind. Each one needed a different answer to "how do you even talk to it":
+**Что изменилось.** У каждого блока с диаграммами появилась кнопка «Compare with another report…». Она открывает второй, полностью независимый блок рядом с основным — со своим селектором отчёта, своим вызовом рендера/показа, своей строкой статуса.
 
-- **`sqlite`** — no MCP server exists for SQLite the way one exists for Postgres. A hand-written tool shells out to the real `sqlite3 -json` CLI instead. Proven against Uptime Kuma, whose database is a plain file, not a separate service.
-- **`mysql`** — no official MCP server exists either (checked live: the package name 404s on npm). Another hand-written tool, shelling to the real `mysql` CLI this time, with `SET SESSION TRANSACTION READ ONLY` enforcing read-only access on the server itself, not just as a prompt-level courtesy. Proven against Snipe-IT.
-- **`mongo`** — the one case with a genuinely official MCP server, published by MongoDB itself. Wired the same way `postgres`'s own MCP server already was. `--readOnly` strips every write-shaped tool out of the list entirely, confirmed live, not just disabled at call time. Proven against Wekan.
-- **`mssql`** — no official MCP server either. A hand-written tool using the real `mssql` npm package, the standard Node driver, not a toy. T-SQL has no session-level read-only mode the way Postgres and MySQL do, so the best available guard is a strict allow-list plus a scan for smuggled write keywords — documented honestly, in the code itself, as a weaker guarantee than the other three engines get. Proven against nopCommerce.
+Architecture, API Inventory и Entity relationships строят диаграмму по второму отчёту напрямую — тем же бесплатным, мгновенным вызовом, что и основная панель. UI Inventory, Sequence flow и Business workflow работают иначе: в режиме сравнения они только подгружают уже одобренную модель для второго отчёта. Кнопки «Generate» внутри панели сравнения нет вообще.
 
-**Why.** Building any of these blind, without a real target already running, would have meant guessing. Every one of the four was built only once a real, live instance of that engine existed to test against — the same discipline this project already applies to every other agent output.
+**Почему.** Очевидная версия этой функции добавила бы кнопку «Generate» и внутри панели сравнения тоже. Но тогда открытие сравнения могло бы незаметно запустить второй настоящий вызов Claude — поверх того, что уже сделала основная панель.
 
-**How verified.** Each engine against its own real, independent target, not one target standing in for all four. Real queries, real results — and for mysql and mongo, a real rejected write, confirming the read-only guard holds under an actual attempt, not just in theory.
+Это ровно тот вид неожиданной траты денег, от которого весь остальной интерфейс тщательно защищается явным диалогом подтверждения с предупреждением о стоимости.
 
----
+Сравнение здесь изначально доступно только для чтения: оно показывает то, что уже проверили и одобрили, а не предлагает что-то новое. Это снимает риск целиком, вместо того чтобы защищаться от него ещё одним диалогом подтверждения.
 
-## 10. Multiple targets can run at the same time — discovered, not designed
+**Как проверено.** Вживую. Architecture и Entity relationships отрисовали два по-настоящему разных реальных discovery-отчёта рядом.
 
-**What it was.** Nothing ever said, one way or the other, whether more than one deployed target could run at the same time. Nobody had tried.
+Нашёлся даже настоящий, наглядный пример расхождения схемы: название типа перечисления (enum) в Postgres отличалось между двумя снимками одной и той же системы. Это видно прямо в тексте типа колонки на ER-диаграмме.
 
-**What changed.** Nothing, really — that's the interesting part. Each deploy already got its own Compose project, its own Docker network, its own independently allocated host ports. Running several targets at once was never designed in on purpose. It was confirmed by accident: wger, a real 7-service app, and Uptime Kuma both stayed fully deployed at the same time, for real stretches of ordinary development, neither one ever told to coexist deliberately.
-
-**Why.** Once noticed, it was worth stating plainly instead of leaving it implicit. It's a genuine, demonstrable platform capability, not a lucky coincidence that happened to hold once.
-
-**How verified.** Live, by direct observation — and confirmed again by reading the code. `assignPorts()`'s own remap-on-conflict logic already guarantees no two targets' ports collide, with no coordination between them needed. Written up afterward in the README, the course, and this wiki.
+Все три платные панели корректно сообщали «нет одобренной модели» для отчёта, у которого её не было. И подгружали нужную одобренную модель, как только она появлялась для отчёта сравнения.
 
 ---
 
-## 11. Propose components: reading a deploy's own leftovers instead of asking a human to retype them
+## 6. Увеличение диаграмм: два независимых просмотра — одно синхронное окно на двоих
 
-**What it was.** After deploying a new target, every remaining component — which database, which API, which UI — still had to be worked out and typed in by hand.
+**Как было.** Клик по любой из двух сравниваемых диаграмм открывал ту же самую модалку увеличения, что и везде на странице. Одна диаграмма за раз — панорамирование и зум полностью независимы друг от друга.
 
-**What changed.** A "Propose components" button. It mechanically inspects the freshly deployed stack — the same flattened compose config and port map the deploy step already wrote to disk, plus a handful of real HTTP requests — and drops candidate components straight into the descriptor editor, pre-filled. No Claude call anywhere in this step. A database whose port was never published, or an engine this platform has no component type for, is reported honestly as "couldn't auto-detect" rather than guessed at. A human still reviews and saves every candidate — the same propose-then-confirm shape used everywhere else in this app.
+Чтобы реально что-то сравнить, приходилось вручную подводить обе диаграммы примерно к одному и тому же месту. И держать это соответствие в голове.
 
-**Why.** The deploy step already produces everything this needs to know: which images are running, which ports go where. Making a human retype all of that by hand would have been pure friction, with no real decision behind it.
+**Что изменилось.** Клик по диаграмме, пока у её блока открыто сравнение, теперь открывает модалку из двух панелей сразу. Основная диаграмма всегда слева, сравнительная всегда справа — независимо от того, по какой из двух реально кликнули.
 
-**How verified.** Live, against wger and Uptime Kuma. Real candidates proposed; real, honest "unclassified" notes where nothing could safely be inferred. Extended again shortly after: mysql and mongo images went from "unclassified" to real, working candidates too — mongo deliberately proposed even with no auth configured at all, since that's how a real mongo deployment commonly runs.
+Масштаб общий. Один уровень зума применяется к собственному «естественному» размеру каждой панели, так что они всегда увеличиваются в одинаковой пропорции.
 
----
+А вот панорамирование сделано намеренно **однонаправленным**, не взаимным. Перетаскивание или прокрутка основной панели двигает сравнительную на ту же дельту в пикселях. Сама сравнительная панель при этом никак не отслеживается — её можно свободно двигать отдельно.
 
-## 12. MSSQL: from a hardcoded host to joining the target's own network on demand
+**Почему.** Очевидная версия синхронного панорамирования — обе панели тянут друг друга — упирается в две реальные проблемы.
 
-**What it was.** Every other DB component reached its target through `host.docker.internal` and a published port — the same mechanism, working the same way, for postgres, mysql, mongo, and sqlite alike. MSSQL used the identical approach and simply failed. The TDS login handshake breaks on this specific Docker Desktop/WSL2 network path — confirmed not a code bug, by reproducing the exact same failure with a plain `sqlcmd` client, entirely outside this project.
+Первая: у двух диаграмм разной формы нет осмысленного понятия «одна и та же абсолютная позиция» — разное число сущностей, разная ширина колонок из-за длины имён. Синхронизировать их пришлось бы через проценты от длины прокрутки, а это лишь приблизительно совпадает с реальным содержимым.
 
-**What changed.** Instead of ever routing through a published port, `mssql.ts` now joins `workbench` onto the target's own Docker network, on demand, right before each query — reading the real network name fresh from the deploy's own resolved config, never assumed from a naming convention — and disconnects again right after.
+Вторая: если оба контейнера двигают друг друга, легко получить настоящее зацикливание.
 
-**Why.** This turned out to be a genuine simplification, not a workaround bolted on to route around a broken path. nopCommerce's own official compose file never publishes MSSQL's port to the host at all. The new approach needs no port-publish patch, ever, for this or any future MSSQL target.
+Однонаправленная синхронизация решает обе проблемы разом. Человек сам перетаскивает сравнительную панель туда, что на самом деле соответствует нужному участку — это соответствие никакой алгоритм не угадал бы правильно для двух по-настоящему разных отчётов. С этого момента движение основной панели просто продолжает уже установленное вручную выравнивание, а не сбрасывает его.
 
-**How verified.** Live, against a real nopCommerce redeploy: a real query returned all 128 real tables. A crash mid-query was simulated on purpose, confirming a new defensive disconnect step keeps a later redeploy from failing with "network has active endpoints." Uptime Kuma's own, unrelated redeploy path was re-confirmed clean afterward, since the same cleanup code now runs for every target, not just MSSQL ones.
+![Две настоящие ER-диаграммы двух отчётов открыты рядом в модалке сравнения — перетаскивание сравнительной панели на другой участок, затем панорамирование основной панели двигает сравнительную на ту же дельту, сохраняя выбранное вручную выравнивание](analysis-sync-zoom-demo.gif)
 
----
+**Как проверено.** Вживую, настоящей симуляцией перетаскивания мышью, а не просто чтением кода.
 
-## 13. The hub page: Platform vs. Demo, and a naming problem hiding in plain sight
+Перетаскивание основной панели двигает сравнительную на идентичную дельту. Последующее перетаскивание сравнительной панели никак не влияет на основную, и новая позиция сравнительной панели сохраняется. Повторное перетаскивание основной панели продолжает движение именно от той позиции, куда сравнительную панель сдвинули вручную, а не сбрасывает её.
 
-**What it was.** The hub's "Local services" grid listed OrderFlow's own Frontend and Backend cards with the exact same visual weight as genuine platform infrastructure — the Cucumber report, the AI usage log, Kafka UI, the Workbench itself. Nothing distinguished "this is the platform" from "this is one example app the platform happens to ship with."
+По пути нашёлся и был исправлен ещё один реальный баг. Изначально две панели рендерились в разном размере при одном и том же проценте зума. Причина оказалась в CSS-свойстве flex-basis: `flex: 1 1 auto` у панели позволял собственному содержимому каждой стороны задавать предпочитаемую ширину ещё до того, как произойдёт разделение места. А SVG у Mermaid рендерится с шириной `100%` от контейнера — так что неравномерное изначальное разделение молча превращалось в неравное базовое значение «естественного размера» для расчёта зума.
 
-Separately, and unrelated on the surface: every deployed target's Docker Compose project was prefixed `aqap-target-*`. That acronym, it turned out, already means something else entirely — a designated terrorist organization — a collision nobody had checked for.
-
-**What changed.** Two real fixes landed together. The hub now has two clearly labeled sections, **Platform** and **Demo**, with OrderFlow moved into its own separate Compose project (`bdd-target-demo-orderflow`) instead of being folded into the platform's own containers. And every project prefix — this project's own containers included — was renamed `aqap-target-*` → `bdd-target-*`, with Uptime Kuma's demo password rotated alongside it as the same underlying precaution.
-
-**Why.** The hub's flat layout was quietly misrepresenting the architecture — implying OrderFlow *is* the product, rather than a bundled proof case the real product (the platform) happens to test first. The naming collision was a separate, purely defensive fix — not a functional bug, just a name nobody wants a portfolio project associated with by accident.
-
-**How verified.** Live, including real readiness races caught and fixed during verification — the kind of timing bug that only shows up by actually clicking through the new Deploy/Undeploy flow repeatedly, not by reading the code. Both fixes, and why they landed together, are written up in a dedicated plan document outside the repo.
+Исправлено через `flex: 1 1 0` — это заставляет обе панели делить место поровну независимо от содержимого. Вживую подтверждено: обе панели измеряют одинаковую «естественную» ширину и остаются одинаковыми после шести шагов увеличения.
 
 ---
 
-*See the [Home](Home) page for the full list of parts.*
+## 7. Вкладка Analysis: ещё одна механическая диаграмма — API Inventory
+
+**Как было.** Полного списка REST-эндпоинтов на вкладке не было нигде. Architecture показывала только их количество — например, «17 endpoints». Sequence flow показывала 1-3 эндпоинта на конкретный сценарий, но не всю поверхность API целиком.
+
+**Что изменилось.** Появилась шестая диаграмма — API Inventory. `renderApiInventoryDiagram()` группирует эндпоинты по ресурсу — первому сегменту пути. Так `/orders/{id}/status` попадает в одну группу с любым другим `/orders*`. Внутри каждой группы — метод, путь и описание для каждого эндпоинта. Связей между группами нет: в отличие от страниц в UI Inventory, у эндпоинтов нет между собой отношения «ведёт к».
+
+**Почему.** Вот в чём настоящая причина, почему эта диаграмма бесплатная — а не платная, как UI Inventory.
+
+`.endpoints[]` в отчёте уже приходит полностью структурированным: `{method, path, description}`. Это данные прямо из настоящего, живого Swagger-спека, который discovery-агент скачал на своём собственном этапе (см. `restApi.ts`).
+
+Тут нечего выводить. В UI Inventory всё иначе: там Claude приходится самому разбираться, какое действие ведёт на какую страницу. У API Inventory такой задачи нет — поэтому она осталась механической и присоединилась к Architecture и Entity relationships, а не к UI Inventory.
+
+**Как проверено.** Вживую. Диаграмма построила реальные сгруппированные блоки для настоящего отчёта — `/`, `/customers`, `/products`, `/orders` — с реальными методами и описаниями.
+
+Режим сравнения тоже проверен: второй настоящий отчёт отрисовался рядом, идеально выровненный — спасибо фиксу из пункта 6. Даже нашлось настоящее, живое отличие между двумя отчётами: описание корневого эндпоинта отличалось слово в слово.
+
+---
+
+## 8. Разворачивание внешнего таргета: компонент `docker-compose`
+
+**Как было.** Не было способа направить платформу на систему, которую она заранее не умела запускать. Каждый существующий таргет либо запускался через собственный `docker-compose.yml` этого проекта, либо его приходилось поднимать вручную, вообще в обход платформы.
+
+**Что изменилось.** Новый тип компонента — `docker-compose`. Дескриптор называет собственный compose-репозиторий таргета — его собственный манифест разворачивания, не этого проекта. Действие «Deploy target» в Workbench клонирует этот репозиторий и по-настоящему запускает его собственный compose-файл, через тот же Docker-сокет, которым уже пользовался Kafka MCP-сервер.
+
+**Почему.** Переиспользовать собственный compose-файл таргета — вместо того чтобы писать новый вручную — значит, что платформе никогда не приходится реверс-инжинирить, как система хочет запускаться. Она просто запускает её так, как это уже задокументировали её собственные разработчики.
+
+**Как проверено.** Вживую, многократно, на wger — настоящем Django-приложении из 7 сервисов, склонированном прямо из его собственного репозитория. Разворачивание `include:` сработало на реальном, многофайловом compose-наборе wger. Настоящий конфликт портов (nginx wger хотел порт 80, уже занятый собственным сервисом report этого проекта) был пойман и автоматически переназначен, не вручную.
+
+---
+
+## 9. Четыре новых движка БД, каждый построен только когда реальный таргет этого потребовал
+
+**Как было.** Тип компонента был только у `postgres`. Таргет на любом другом движке базы данных попросту нельзя было исследовать — тот же вопрос доверия («а существует ли для этого настоящий MCP-сервер?») ни разу не задавался ни для чего, кроме Postgres.
+
+**Что изменилось.** Четыре новых типа компонента. Каждый добавили только после того, как реальный таргет на этом движке уже был по-настоящему развёрнут — никогда не строили вслепую. И у каждого оказался свой ответ на вопрос «а как с ним вообще разговаривать»:
+
+- **`sqlite`** — для SQLite не существует MCP-сервера, в отличие от Postgres. Вместо него — написанный вручную инструмент, вызывающий настоящий CLI `sqlite3 -json`. Доказано на Uptime Kuma, чья база — просто файл, а не отдельный сервис.
+- **`mysql`** — официального MCP-сервера тоже нет (проверено вживую: имя пакета отдаёт 404 в npm). Ещё один написанный вручную инструмент, на этот раз вызывающий настоящий CLI `mysql`, с `SET SESSION TRANSACTION READ ONLY`, которая обеспечивает read-only прямо на сервере, а не просто как вежливая просьба в промпте. Доказано на Snipe-IT.
+- **`mongo`** — единственный случай с по-настоящему официальным MCP-сервером, выпущенным самой MongoDB. Подключён так же, как уже был подключён собственный MCP-сервер `postgres`. `--readOnly` полностью убирает все инструменты, похожие на запись, из списка — подтверждено вживую, а не просто отключено на уровне вызова. Доказано на Wekan.
+- **`mssql`** — официального MCP-сервера тоже нет. Написанный вручную инструмент на настоящем npm-пакете `mssql` — стандартном Node-драйвере, не игрушке. У T-SQL нет режима read-only на уровне сессии, в отличие от Postgres и MySQL, так что лучшая доступная защита — это строгий allow-list плюс сканирование на протащенные ключевые слова записи — честно задокументировано прямо в коде как более слабая гарантия, чем у остальных трёх движков. Доказано на nopCommerce.
+
+**Почему.** Строить любой из них вслепую, без реально работающего таргета, означало бы гадать. Каждый из четырёх построили только тогда, когда для проверки уже существовал настоящий, живой экземпляр этого движка — та же дисциплина, что этот проект уже применяет к любому другому результату работы агентов.
+
+**Как проверено.** Каждый движок — на своём собственном, независимом таргете, а не один таргет за все четыре сразу. Настоящие запросы, настоящие результаты — а для mysql и mongo ещё и настоящая отклонённая запись, подтверждающая, что защита read-only держится при реальной попытке, а не только в теории.
+
+---
+
+## 10. Несколько таргетов работают одновременно — обнаружено, а не спроектировано
+
+**Как было.** Нигде не было сказано, ни так ни этак, может ли больше одного развёрнутого таргета работать одновременно. Никто не пробовал.
+
+**Что изменилось.** По сути ничего — и это самое интересное. У каждого развёртывания уже был свой собственный Compose-проект, своя собственная Docker-сеть, свои собственные независимо выделенные порты хоста. Работа нескольких таргетов одновременно никогда не закладывалась специально. Это подтвердилось случайно: wger, настоящее приложение из 7 сервисов, и Uptime Kuma оставались полностью развёрнутыми одновременно, на реальных отрезках обычной разработки, — и ни одному из них никогда не говорили сосуществовать намеренно.
+
+**Почему.** Раз уж заметили — стоило сказать об этом прямо, а не оставлять подразумеваемым. Это настоящая, доказуемая возможность платформы, а не везение, которое сработало один раз.
+
+**Как проверено.** Вживую, прямым наблюдением — и ещё раз подтверждено чтением кода. Логика `assignPorts()` с переназначением портов при конфликте уже гарантирует, что порты никаких двух таргетов не столкнутся, без какой-либо координации между ними. Позже отражено в README, курсе и этой вики.
+
+---
+
+## 11. Propose components: читать то, что осталось после разворачивания, вместо того чтобы просить человека печатать это заново
+
+**Как было.** После разворачивания нового таргета все остальные компоненты — какая база данных, какой API, какой UI — всё ещё нужно было выяснять и вводить вручную.
+
+**Что изменилось.** Кнопка «Propose components». Она механически осматривает только что развёрнутый стек — тот же выровненный compose-конфиг и карту портов, которые разворачивание уже записало на диск, плюс горстку настоящих HTTP-запросов — и подбрасывает кандидат-компоненты прямо в редактор дескриптора, уже заполненными. Ни одного вызова Claude на этом шаге. База данных, чей порт никогда не публиковался, или движок, для которого у платформы ещё нет типа компонента, честно помечается как «не удалось определить автоматически», а не угадывается. Человек всё равно проверяет и сохраняет каждого кандидата — та же схема «предложить, затем подтвердить», что и везде в этом приложении.
+
+**Почему.** Шаг разворачивания уже производит всё, что для этого нужно знать: какие образы запущены, какие порты куда ведут. Заставлять человека перепечатывать всё это вручную было бы чистым трением без какого-либо реального решения за ним.
+
+**Как проверено.** Вживую, на wger и Uptime Kuma. Реальные кандидаты предложены; честные пометки «не классифицировано» там, где ничего нельзя было безопасно вывести. Чуть позже доработано ещё раз: образы mysql и mongo перешли из «не классифицировано» в реальных, рабочих кандидатов — mongo предлагается намеренно даже вообще без настроенной авторизации, поскольку именно так чаще всего и разворачивают реальный mongo.
+
+---
+
+## 12. MSSQL: от захардкоженного хоста — к подключению к сети таргета по требованию
+
+**Как было.** Каждый другой компонент БД добирался до своего таргета через `host.docker.internal` и опубликованный порт — один и тот же механизм, работающий одинаково для postgres, mysql, mongo и sqlite. MSSQL использовал точно такой же подход — и просто не работал. TDS-рукопожатие при логине ломается именно на этом сетевом пути в Docker Desktop/WSL2 — подтверждено, что это не баг в коде: та же самая ошибка воспроизводится обычным клиентом `sqlcmd`, вообще без участия этого проекта.
+
+**Что изменилось.** Вместо того чтобы вообще идти через опубликованный порт, `mssql.ts` теперь подключает `workbench` к собственной Docker-сети таргета — по требованию, прямо перед каждым запросом, — читая настоящее имя сети заново из уже разрешённого конфига развёртывания, никогда не предполагая его по соглашению об именовании, — и отключается сразу же после.
+
+**Почему.** Это оказалось настоящим упрощением, а не костылём в обход сломанного пути. Официальный compose-файл nopCommerce вообще никогда не публикует порт MSSQL наружу. Новый подход больше не требует патчить публикацию порта — никогда, ни для этого, ни для любого будущего MSSQL-таргета.
+
+**Как проверено.** Вживую, на настоящем передеплое nopCommerce: настоящий запрос вернул все 128 настоящих таблиц. Специально смоделировали сбой прямо посреди запроса — подтвердили, что новый защитный шаг отключения не даёт последующему передеплою упасть с ошибкой «у сети есть активные подключения». Отдельно, не связанный с MSSQL путь передеплоя Uptime Kuma тоже перепроверили и подтвердили, что он остался чистым — тот же код очистки теперь выполняется для каждого таргета, не только для MSSQL.
+
+---
+
+## 13. Страница hub: Platform vs. Demo, и проблема с именем, спрятанная на виду
+
+**Как было.** Сетка «Local services» на hub-странице показывала собственные карточки Frontend и Backend приложения OrderFlow с точно таким же визуальным весом, как настоящая инфраструктура платформы — отчёт Cucumber, лог использования ИИ, Kafka UI, сам Workbench. Ничто не отличало «это платформа» от «это один пример приложения, который платформа просто поставляет вместе с собой».
+
+Отдельно, и на первый взгляд не связано: у каждого развёрнутого таргета Docker Compose-проект начинался с префикса `aqap-target-*`. Эта аббревиатура, как выяснилось, уже означает кое-что совсем другое — признанную террористическую организацию, — коллизия, которую никто заранее не проверял.
+
+**Что изменилось.** Одновременно вышли два настоящих исправления. У hub-страницы теперь два чётко подписанных раздела, **Platform** и **Demo**, а OrderFlow переехал в свой собственный отдельный Compose-проект (`bdd-target-demo-orderflow`) вместо того, чтобы быть свёрнутым в контейнеры самой платформы. И каждый префикс проекта — включая контейнеры самого этого проекта — переименовали `aqap-target-*` → `bdd-target-*`, заодно ротировав демо-пароль Uptime Kuma по той же самой причине.
+
+**Почему.** Плоская раскладка hub-страницы незаметно искажала архитектуру — намекая, что OrderFlow *и есть* продукт, а не пример-доказательство, который настоящий продукт (платформа) просто тестирует первым. Коллизия с именем — отдельное, чисто защитное исправление: не функциональный баг, а просто имя, с которым никто не хочет, чтобы портфолио-проект оказался связан по случайности.
+
+**Как проверено.** Вживую, включая настоящие гонки готовности, пойманные и исправленные прямо во время проверки — тот самый тип временных багов, который проявляется только когда реально кликаешь через новый поток Deploy/Undeploy несколько раз подряд, а не когда читаешь код. Оба исправления, и почему они вышли вместе, описаны в отдельном плановом документе вне репозитория.
+
+---
+
+## 14. Снапшоты тест-сьюта: перезапись на месте → архив с историей и собственным UI для просмотра/восстановления
+
+**Как было.** «Write files» (шаг рендера в Stage 3 Generate-агента, [Часть 3](03-Generate-Agent)) перезаписывал `tests/features`/`tests/steps` на месте, без какой-либо истории — та же проблема была и у дескриптора, и у корректировок, и у UAT-заметок в других местах приложения. Ничто не сохраняло предыдущее состояние перед тем, как его заменяла следующая правка.
+
+**Что изменилось.** Два раунда, достаточно близких по времени, чтобы читаться как одна история.
+
+Первый добавил к «Write files» шаг «Save snapshot». При подтверждении исходящие файлы сьюта упаковываются вместе с дескриптором, корректировками, UAT-заметками, discovery-отчётом, группировкой и одобренной спекой, которые их породили, в обычную директорию с меткой времени под `archive/`.
+
+Второй построил поверх этой директории настоящую вкладку Snapshots. Каждый прошлый снапшот теперь можно просмотреть; сохранить новый по запросу, не только в момент записи файлов; экспортировать в `.zip` или импортировать из него (смысл этого — перенос снапшота на другую машину или с неё); восстановить — либо только файлы сьюта, либо «full context», который также восстанавливает дескриптор/корректировки/UAT и добавляет обратно discovery-отчёт/группировку/спеку/аналитику под `agent-service/reports/`, если их там ещё нет локально; и удалить, когда он больше не нужен — кроме двух снапшотов, от которых зависит сам репозиторий (OrderFlow и Uptime Kuma), которые нельзя удалить из вкладки ни при каких условиях.
+
+**Почему.** Перезапись на месте без истории — реальная, а не теоретическая потеря: предыдущий сьют, предыдущая корректировка, предыдущая UAT-заметка просто исчезают в момент, когда приходит новая. Снапшот-только-директория без UI сам по себе тоже не был настоящим решением: чтобы найти или восстановить снапшот, нужно было знать точное имя папки, не было способа перенести его на другую машину, и ничто не ограничивало, сколько их накопится со временем.
+
+**Как проверено.** Вживую, в несколько реальных раундов, каждый раз находя реальные проблемы, а не сразу выпуская первую рабочую версию.
+
+Уже на первом проходе нашёлся настоящий баг со скоупом: кнопка «Save snapshot» по запросу брала метаданные происхождения из того grouping'а, который просто был выбран на совсем другой вкладке, а не из того, что реально лежало на диске — клик по ней мог незаметно прикрепить отчёт/группировку от другого дескриптора к снапшоту текущего сьюта. Починили, выводя дескриптор из `tests/.current-descriptor` напрямую.
+
+Восстановление «full context» вскрыло настоящее архитектурное ограничение: собственный setup-скрипт таргета лежит под `agent-service/src/`, который запекается в образ контейнера на этапе сборки, а не монтируется — запись в него изнутри работающего контейнера никогда не доходит до хоста, хотя при чтении обратно выглядит так, будто всё получилось. Роут теперь просто бэкапит скрипт для справки и честно об этом сообщает, вместо того чтобы утверждать восстановление, которого на самом деле не происходит.
+
+Для удаления снапшота контейнеру понадобилось спросить у git, не один ли это из двух защищённых снапшотов — а для этого пришлось впервые примонтировать `.git`, и тут же напороться на собственную проверку git «dubious ownership»: примонтированный `.git` принадлежит пользователю хоста, а контейнер работает от своего непривилегированного пользователя.
+
+Проверено вживую от начала до конца: zip проходит через экспорт и импорт побайтово идентично; удаление настоящих файлов из `agent-service/reports/` с последующим «full context»-восстановлением возвращает их обратно побайтово идентичными и не трогает их повторно при повторном запуске; а оба защищённых снапшота отказались удаляться и через UI, и через прямой вызов API.
+
+---
+
+*Полный список частей — на странице [Home](Home).*
