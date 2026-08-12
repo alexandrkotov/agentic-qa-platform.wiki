@@ -106,7 +106,21 @@ Everything is file-based underneath, whether it's driven from the command line o
 
 **One real operational lesson from using this for real work:** the web UI's "just generated" result lives only in the browser's own memory until the moment you click Approve — nothing is saved to disk before that. Running "Generate" a second time (say, with a different selection of groups) **replaces** that in-memory result entirely; an unapproved-but-successful result from the previous call is simply gone, not merged with the new one. This cost a real, paid regeneration when it happened. The lesson: approve immediately after a batch finishes, before touching anything else.
 
-## 9. Key files at a glance
+## 9. A real walkthrough — generating Uptime Kuma's spec, and a UI bug that shipped along the way
+
+Everything above was described in the abstract. Here's what actually happened running Stage 2 for real, against a system this project had never seen before: **Uptime Kuma**, a self-hosted uptime monitor (see Part 9 for how it got deployed). Its approved Stage 1 grouping came out as five groups — `status-and-maintenance`, `security`, `monitor-crud`, `monitor-validation`, `notifications-and-alerts` — each with real Gherkin and real Playwright/DB step code, exactly the same shape as OrderFlow's own suite, generated for a system built by someone else entirely.
+
+**A real UI bug turned up while approving it, not while generating it.** The "Approve generation" button calls a free route — no LLM, just a write to disk — so nothing stops a second click mid-request. The first version re-enabled the button the instant that request resolved, with only a small status line, visually far from the button itself, signaling success. A click right after looked *identical* to a click before it. In real use this actually fooled the developer into clicking a few times in a row, leaving several duplicate `generate-spec-approved-*.json` files on disk — harmless content, real clutter, and exactly the kind of "did that even register?" moment that erodes trust in a UI.
+
+**The fix is a small rule, worth remembering past this one button:** an action that changes real state — not just one that returns data — needs feedback that survives long after the response resolves, not a message easy to miss. Today, a successful approve relabels the button itself to **"Approved"** and keeps it disabled; a real failure re-enables it immediately, since there's genuinely something to retry. It only goes back to "Approve generation" when a *new*, unapproved generation actually lands — the one thing that makes clicking it meaningful again.
+
+Both screenshots below are today's already-fixed UI — showing the button *before* and *after* a real click, not an old-vs-new code comparison (the old buggy state only existed on a *second* click, which today's code makes impossible to reach again):
+
+| Before clicking Approve | After clicking Approve |
+|---|---|
+| ![Approve generation button, enabled, no status line yet](generate-kuma-approve-before.png) | ![Approve button now reads "Approved" and stays disabled, with a clear status line right next to it confirming the write](generate-kuma-approve-after.png) |
+
+## 10. Key files at a glance
 
 | File | Role |
 |---|---|
