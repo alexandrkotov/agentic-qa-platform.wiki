@@ -118,7 +118,8 @@ Both screenshots below are today's already-fixed UI — showing the button *befo
 
 | Before clicking Approve | After clicking Approve |
 |---|---|
-| ![Approve generation button, enabled, no status line yet](generate-kuma-approve-before.png) | ![Approve button now reads "Approved" and stays disabled, with a clear status line right next to it confirming the write](generate-kuma-approve-after.png) |
+| ![Approve generation button, enabled, no status line yet](https://github.com/user-attachments/assets/0024226f-af3c-40a3-b236-1e191f92851c) | ![Approve button now reads "Approved" and stays disabled, with a clear status line right next to it confirming the write](https://github.com/user-attachments/assets/5c1895a1-0e8d-4715-99d2-4f4fe54d7469) |
+
 
 ## 10. Key files at a glance
 
