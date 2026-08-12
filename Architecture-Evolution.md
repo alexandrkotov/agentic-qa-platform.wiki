@@ -175,4 +175,83 @@ Compare mode was checked too: a second real report rendered alongside it, correc
 
 ---
 
+## 8. Deploying an external target: a `docker-compose` component
+
+**What it was.** No way to point this platform at a system it didn't already know how to run. Every existing target either ran through this project's own `docker-compose.yml`, or had to be started by hand, outside the platform entirely.
+
+**What changed.** A new `docker-compose` component type. A descriptor names a target's own compose repo — its own deploy manifest, not this project's. The Workbench's "Deploy target" action clones that repo and runs its own compose file for real, through the same Docker socket the Kafka MCP server already used.
+
+**Why.** Reusing the target's own compose file, instead of hand-writing a new one, means the platform never has to reverse-engineer how a system wants to run. It just runs it the way its own maintainers already documented.
+
+**How verified.** Live, repeatedly, against wger — a real 7-service Django app, cloned straight from its own repo. `include:`-flattening worked against wger's real, multi-file compose setup. A real port conflict (wger's own nginx wanted port 80, already taken by this project's own report service) was caught and remapped automatically, not by hand.
+
+---
+
+## 9. Four new database engines, each built only once a real target needed it
+
+**What it was.** Only `postgres` had a component type. A target using any other database engine simply couldn't be explored — the same trust question ("does a real MCP server exist for this?") had never been asked for anything but Postgres.
+
+**What changed.** Four new component types. Each was added only once a real target using that engine was actually deployed — never built blind. Each one needed a different answer to "how do you even talk to it":
+
+- **`sqlite`** — no MCP server exists for SQLite the way one exists for Postgres. A hand-written tool shells out to the real `sqlite3 -json` CLI instead. Proven against Uptime Kuma, whose database is a plain file, not a separate service.
+- **`mysql`** — no official MCP server exists either (checked live: the package name 404s on npm). Another hand-written tool, shelling to the real `mysql` CLI this time, with `SET SESSION TRANSACTION READ ONLY` enforcing read-only access on the server itself, not just as a prompt-level courtesy. Proven against Snipe-IT.
+- **`mongo`** — the one case with a genuinely official MCP server, published by MongoDB itself. Wired the same way `postgres`'s own MCP server already was. `--readOnly` strips every write-shaped tool out of the list entirely, confirmed live, not just disabled at call time. Proven against Wekan.
+- **`mssql`** — no official MCP server either. A hand-written tool using the real `mssql` npm package, the standard Node driver, not a toy. T-SQL has no session-level read-only mode the way Postgres and MySQL do, so the best available guard is a strict allow-list plus a scan for smuggled write keywords — documented honestly, in the code itself, as a weaker guarantee than the other three engines get. Proven against nopCommerce.
+
+**Why.** Building any of these blind, without a real target already running, would have meant guessing. Every one of the four was built only once a real, live instance of that engine existed to test against — the same discipline this project already applies to every other agent output.
+
+**How verified.** Each engine against its own real, independent target, not one target standing in for all four. Real queries, real results — and for mysql and mongo, a real rejected write, confirming the read-only guard holds under an actual attempt, not just in theory.
+
+---
+
+## 10. Multiple targets can run at the same time — discovered, not designed
+
+**What it was.** Nothing ever said, one way or the other, whether more than one deployed target could run at the same time. Nobody had tried.
+
+**What changed.** Nothing, really — that's the interesting part. Each deploy already got its own Compose project, its own Docker network, its own independently allocated host ports. Running several targets at once was never designed in on purpose. It was confirmed by accident: wger, a real 7-service app, and Uptime Kuma both stayed fully deployed at the same time, for real stretches of ordinary development, neither one ever told to coexist deliberately.
+
+**Why.** Once noticed, it was worth stating plainly instead of leaving it implicit. It's a genuine, demonstrable platform capability, not a lucky coincidence that happened to hold once.
+
+**How verified.** Live, by direct observation — and confirmed again by reading the code. `assignPorts()`'s own remap-on-conflict logic already guarantees no two targets' ports collide, with no coordination between them needed. Written up afterward in the README, the course, and this wiki.
+
+---
+
+## 11. Propose components: reading a deploy's own leftovers instead of asking a human to retype them
+
+**What it was.** After deploying a new target, every remaining component — which database, which API, which UI — still had to be worked out and typed in by hand.
+
+**What changed.** A "Propose components" button. It mechanically inspects the freshly deployed stack — the same flattened compose config and port map the deploy step already wrote to disk, plus a handful of real HTTP requests — and drops candidate components straight into the descriptor editor, pre-filled. No Claude call anywhere in this step. A database whose port was never published, or an engine this platform has no component type for, is reported honestly as "couldn't auto-detect" rather than guessed at. A human still reviews and saves every candidate — the same propose-then-confirm shape used everywhere else in this app.
+
+**Why.** The deploy step already produces everything this needs to know: which images are running, which ports go where. Making a human retype all of that by hand would have been pure friction, with no real decision behind it.
+
+**How verified.** Live, against wger and Uptime Kuma. Real candidates proposed; real, honest "unclassified" notes where nothing could safely be inferred. Extended again shortly after: mysql and mongo images went from "unclassified" to real, working candidates too — mongo deliberately proposed even with no auth configured at all, since that's how a real mongo deployment commonly runs.
+
+---
+
+## 12. MSSQL: from a hardcoded host to joining the target's own network on demand
+
+**What it was.** Every other DB component reached its target through `host.docker.internal` and a published port — the same mechanism, working the same way, for postgres, mysql, mongo, and sqlite alike. MSSQL used the identical approach and simply failed. The TDS login handshake breaks on this specific Docker Desktop/WSL2 network path — confirmed not a code bug, by reproducing the exact same failure with a plain `sqlcmd` client, entirely outside this project.
+
+**What changed.** Instead of ever routing through a published port, `mssql.ts` now joins `workbench` onto the target's own Docker network, on demand, right before each query — reading the real network name fresh from the deploy's own resolved config, never assumed from a naming convention — and disconnects again right after.
+
+**Why.** This turned out to be a genuine simplification, not a workaround bolted on to route around a broken path. nopCommerce's own official compose file never publishes MSSQL's port to the host at all. The new approach needs no port-publish patch, ever, for this or any future MSSQL target.
+
+**How verified.** Live, against a real nopCommerce redeploy: a real query returned all 128 real tables. A crash mid-query was simulated on purpose, confirming a new defensive disconnect step keeps a later redeploy from failing with "network has active endpoints." Uptime Kuma's own, unrelated redeploy path was re-confirmed clean afterward, since the same cleanup code now runs for every target, not just MSSQL ones.
+
+---
+
+## 13. The hub page: Platform vs. Demo, and a naming problem hiding in plain sight
+
+**What it was.** The hub's "Local services" grid listed OrderFlow's own Frontend and Backend cards with the exact same visual weight as genuine platform infrastructure — the Cucumber report, the AI usage log, Kafka UI, the Workbench itself. Nothing distinguished "this is the platform" from "this is one example app the platform happens to ship with."
+
+Separately, and unrelated on the surface: every deployed target's Docker Compose project was prefixed `aqap-target-*`. That acronym, it turned out, already means something else entirely — a designated terrorist organization — a collision nobody had checked for.
+
+**What changed.** Two real fixes landed together. The hub now has two clearly labeled sections, **Platform** and **Demo**, with OrderFlow moved into its own separate Compose project (`bdd-target-demo-orderflow`) instead of being folded into the platform's own containers. And every project prefix — this project's own containers included — was renamed `aqap-target-*` → `bdd-target-*`, with Uptime Kuma's demo password rotated alongside it as the same underlying precaution.
+
+**Why.** The hub's flat layout was quietly misrepresenting the architecture — implying OrderFlow *is* the product, rather than a bundled proof case the real product (the platform) happens to test first. The naming collision was a separate, purely defensive fix — not a functional bug, just a name nobody wants a portfolio project associated with by accident.
+
+**How verified.** Live, including real readiness races caught and fixed during verification — the kind of timing bug that only shows up by actually clicking through the new Deploy/Undeploy flow repeatedly, not by reading the code. Both fixes, and why they landed together, are written up in a dedicated plan document outside the repo.
+
+---
+
 *See the [Home](Home) page for the full list of parts.*
