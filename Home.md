@@ -2,7 +2,9 @@
 
 A piece-by-piece technical write-up of how this project's AI agents actually work — the System Descriptor, the Discovery Agent, the Generate Agent, the E2E Agent, the Analysis Agent, and the supporting pieces around them (Kafka integration, CI, reporting, the Workbench).
 
-Each page covers one part: what it does, why it's built that way, the trade-offs, and what to actually read in the code to verify it. See the main [repository README](https://github.com/alexandrkotov/agentic-qa-platform) for the project overview, architecture diagram, and how to run it locally.
+Each page covers one part: what it does, why it's built that way, the trade-offs, and what to actually read in the code to verify it. See the main [repository README](https://github.com/alexandrkotov/agentic-qa-platform) for the project overview and how to run it locally.
+
+[![Agentic QA Platform, end to end — Discovery (wizard → descriptor → deploy → propose → run), branching into Analysis (free/instant diagrams, and Claude-proposed ones a human approves), then Test Suite (grouping → spec → write & run) and E2E (diagnose → human approves → guarded patch → re-verify, closing the loop)](Agentic-QA-Platform.png)](Agentic-QA-Platform.png)
 
 ## Parts
 
