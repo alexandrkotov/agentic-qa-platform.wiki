@@ -278,4 +278,16 @@ Confirmed live end to end: a zip round-trips byte-identical through export and i
 
 ---
 
+## 15. Recording a target's setup wizard moved from a human's own terminal into the app itself
+
+**What it was.** Turning a human-recorded `playwright codegen` session into a working setup script already worked, but recording it at all meant leaving the app entirely — open a terminal, run codegen on your own machine, drive the wizard in your own browser window, then paste the result back in by hand. Testing the resulting script had a real gap too, invisible until someone actually hit it: codegen doesn't just record actions, it performs them for real. The moment a recording finished, the target was already configured, and there was no way left to re-test the fresh-install path the script exists to prove.
+
+**What changed.** A small always-on container now runs a virtual display with its own browser inside it, and streams that display into an `<iframe>` right inside the app's own "Record setup" screen — a human drives the target's real wizard without ever leaving the browser tab, and the recorded code is pulled back automatically the moment they click Stop, no copying by hand. A second button, "Reset deployment & Run," sits next to the existing one (renamed "Run (as-is)" for contrast): it wipes and redeploys the target first, specifically to exercise the fresh-install path again, while "Run (as-is)" keeps testing against whatever state the target is actually in — the same thing a real CI run does.
+
+**Why.** Recording and testing turned out to be two genuinely different needs, not one. Verifying the fresh-install path needs a clean target; verifying the idempotent "already configured, nothing to do" path needs the *opposite* — a target that stays configured. A single button that always reset first would have made the second case untestable, so both stayed as separate, deliberate actions instead of collapsing into one "smarter" one. Separately, a real, subtle bug turned up once the whole loop was actually watched end to end: the saved recording video kept cutting off mid-action instead of showing the page a run actually landed on — closing the recording immediately after the script's last step didn't give the browser time to finish rendering what that step had just triggered.
+
+**How verified.** Live, repeatedly, not just read as plausible. The video-cutoff fix was confirmed by extracting the literal last frame of a saved recording and checking it actually showed the target's real post-setup page, not a half-typed form. A full pass through both buttons followed on a freshly wiped target: a genuine first-run install, the same script run again to confirm it correctly did nothing the second time, and the reset-and-rerun path together in one continuous log.
+
+---
+
 *See the [Home](Home) page for the full list of parts.*
