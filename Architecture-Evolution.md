@@ -290,4 +290,44 @@ Confirmed live end to end: a zip round-trips byte-identical through export and i
 
 ---
 
+## 16. Kafka UI Multi-Cluster
+
+**What it was.** Kafka UI only ever knew about one cluster — OrderFlow's own broker, hardcoded at `kafka:9092`. Any other target with its own Kafka broker had no way to show up there at all.
+
+**What changed.** Two separate mechanisms, not one. The existing `kafka` descriptor component (used for Discovery's own exploration) already worked over the host network. Kafka UI itself needed something different: it lives on the Docker network, not the host, so it needs a persistent network join plus a collision-safe alias, not a published port. A new `kafkaUiSync()` step rewrites Kafka UI's own cluster config from scratch on every deploy/undeploy, force-recreates the container, then joins it onto every live target's own network that has a detected broker.
+
+**Why.** A published-port approach — the same trick every DB component already uses — doesn't fit here. Kafka UI itself is a container, not something queried from outside. Reusing the DB-component playbook without checking would have quietly built the wrong mechanism.
+
+**How verified.** Live, against a real second Kafka cluster — a throwaway public compose file, deployed as a local-only test descriptor. Confirmed via direct `docker inspect`/`exec`/curl to Kafka UI's own API, not just the browser: the alias resolved in DNS, the connection succeeded, both clusters showed up correctly server-side.
+
+One real, separate finding along the way: the two clusters briefly looked confused in the browser. Traced to Kafka UI's own frontend not clearing stale state on a fetch error — not a bug in this project's own code, confirmed by a direct API check and a hard refresh.
+
+---
+
+## 17. Grafana k6 — a fourth pipeline stage, Load
+
+**What it was.** Discovery → Generate → E2E was the whole pipeline. Nothing tested how a target behaved under real request volume, just correctness.
+
+**What changed.** A new stage, Load, added after E2E — not a new descriptor component type, not a tool living outside the pipeline. k6 generates real HTTP traffic against a target's REST API. Results stream to InfluxDB. A Grafana dashboard shows them live.
+
+Built in two deliberate steps. First the mechanical path — a hand-written k6 script, real infrastructure, a working dashboard — proven on its own before step two. Then one Claude call that writes the k6 script itself, straight from the same discovery report Generate already reads, through the identical propose-then-approve flow every other stage already uses.
+
+**Why.** Sequencing mechanical-first mattered. It separated "does the infrastructure work" from "does the generated script work," instead of debugging both at once. InfluxDB v1, not Prometheus, was a deliberate choice too — it's built into k6 itself, so no custom k6 build was ever needed.
+
+**How verified.** Live, repeatedly, including real bugs the first pass didn't catch. A hardcoded Grafana port collided with a completely unrelated target's own port. k6 flagged an intentionally-404 request as a failure until the prompt was fixed to require an explicit `responseCallback` for any non-2xx call by design. A fixed 15-minute dashboard window made an earlier target's real data look erased after switching targets, even though it was still sitting untouched in InfluxDB the whole time.
+
+---
+
+## 18. Workbench Swagger: documenting the platform, not the target
+
+**What it was.** No catalog of the Workbench's own backend API existed anywhere — 74 real routes, grown one at a time, with nothing describing them as a set.
+
+**What changed.** A hand-authored OpenAPI spec for the Workbench's own `server.ts`, rendered through swagger-ui, plus a small script that diffs the spec against the real route list so it can't silently drift. Worth distinguishing from the unrelated "API Inventory" diagram already covered in entry 7 — that one documents a *discovered target's* API. This one documents the platform's own tools.
+
+**Why.** Two placement ideas got tried and rejected before this landed right. A sixth Workbench nav tab was the first instinct — wrong, because every existing tab (Discovery/Analysis/Test Suite/E2E/Load) is scoped to one chosen descriptor, and Swagger isn't about any target at all. A standalone hub section was the second attempt — also wrong, since the section heading just repeated its own single tile's name. It now lives inside the existing Platform section, the same promotion Kafka UI itself already got.
+
+**How verified.** Live, through real Playwright: all 74 operations render, zero console errors, zero requests escaping to somewhere unexpected. "Try it out" on a real operation genuinely called the real route and got real data back, not a mocked response.
+
+---
+
 *See the [Home](Home) page for the full list of parts.*
