@@ -330,4 +330,36 @@ Built in two deliberate steps. First the mechanical path — a hand-written k6 s
 
 ---
 
+## 19. `GET /agent/status`: a backend built for hardware, not a browser
+
+**What it was.** Nothing in the platform served a fixed, load-bearing JSON contract to a client outside its own control. Every existing route answered a browser, its own admin UI, or CI — all things this repo can redeploy at the same moment as any API change.
+
+**What changed.** A new `GET /agent/status` route, aggregating three sections into one response. `bdd` — pass/fail counts straight from the last Cucumber JSON report. `k6` — a live 15-second window from InfluxDB, the same numbers the Grafana dashboard already graphs. `ci` — the GitHub Actions REST API for the default branch.
+
+A physical device polls this route every ~7 seconds — an ESP32 with its own small screen, running firmware that can't be hot-patched the moment this repo's API changes.
+
+**Why.** The route lives outside `/api/` on purpose. The device's own firmware hardcodes this exact path, so moving it would mean re-flashing hardware, not just redeploying software.
+
+Each of the three sections degrades independently to a documented default on its own error, rather than failing the whole response. A GitHub API hiccup shouldn't blank out real k6 numbers the device could still show. The whole response is cached — 65 seconds unauthenticated, 15 seconds with a token — specifically to keep GitHub's own rate limit from ever being the reason the display goes stale.
+
+**How verified.** Live: real InfluxDB queries, a real GitHub Actions API call, a hand-built Cucumber JSON fixture to exercise the pass/fail counting path on purpose, a path-traversal descriptor name rejected with a 400, cache-hit timing confirmed directly.
+
+The real proof came after, on video. The physical device, cycling its own carousel, showing this project's real commit hash and a real PASS.
+
+---
+
+## 20. A gap between "approved" and "written" — closed
+
+**What it was.** Two scenario groups, generated and approved through separate Claude calls — deliberately, to avoid an earlier problem where one call reusing another's step wording inside the same call went undetected — could still both claim the exact same step text as each other. Nothing caught it. The existing collision check only ever scanned the real `.steps.ts` files already on disk. An approved group isn't written there until a later, separate step.
+
+**What changed.** A new function, `collectApprovedSpecPatterns`, that also scans every OTHER already-approved-but-not-yet-written spec file for the same grouping, not just what disk currently holds. Wired into both the generation call itself — so the model sees claimed wording up front — and the approval endpoint, so a human hand-edit that reintroduces a collision still gets caught, right before it's saved.
+
+**Why.** The real gap here was a difference in *timing*, not in the collision-detection logic itself. The check already existed and already worked. It just couldn't see a sibling group that existed only as an approved-but-unwritten file.
+
+Two groups approved in the same session, before "Write files" ever runs, could sail straight through undetected. The failure only surfaced later, when `bddgen` itself refused to build — confusing, and far from its actual cause.
+
+**How verified.** By reproducing the exact scenario the bug came from: two groups approved separately, each independently valid, colliding only against each other. A stray local test-state file — an unrelated `tests/.current-descriptor` drift — was caught and reverted before this shipped, so it wouldn't ride along into the commit by accident.
+
+---
+
 *See the [Home](Home) page for the full list of parts.*
