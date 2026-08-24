@@ -362,4 +362,16 @@ Two groups approved in the same session, before "Write files" ever runs, could s
 
 ---
 
+## 21. Semantic Contract Validation: from shape to substance
+
+**What it was.** The Analysis Agent's propose-models — business workflow, sequence flow, UI inventory — were checked only by `contract.ts`'s zod schemas. Those schemas validate shape: a `state_transition`'s `from`/`to` just had to be strings. Nothing checked that those strings were real values — members of that same entity's own `states` array, or real component keys from the discovery report.
+
+**What changed.** A new `agent-service/src/agents/workflow/verify.ts`, three mechanical checks, no Claude involved. A workflow's `from`/`to` must be real states of the same entity (`from: null` is a documented exception — "created straight away," not flagged). A sequence-flow step's `from`/`to` must be `"User"` or a real component key from the report. A UI-flow page's `route` must be a real `uiPages[].route` from the report. Wired in twice: right after the model's own response in all three propose functions, and again in all three approve routes, so a hand-edit in the Workbench UI before Approve can't reintroduce the gap.
+
+**Why.** The same class of gap `verify.ts` (Generate) and `sanitizeStructuredFix()` (E2E) already closed elsewhere in the pipeline — zod catches shape, not substance. The gap wasn't hidden; Part 10 of this wiki already said so, plainly, before the fix existed. An outside reviewer read that line and flagged it as worth closing. The critique was checked against the real code before agreeing with it, not taken on faith.
+
+**How verified.** Live, against a real running Workbench. Every real historical approved model — uptime-kuma, orderflow, nocodb's own workflow and sequence models — still passes. One of them didn't, and hadn't been noticed: nocodb's approved UI-flow model referenced a page at `/signin`, a route that was never in that report's actual `uiPages` (`/`, `/signup`, `/forgot-password`). The new check rejected it, immediately, with a 400 — a real pre-existing bug this change caught by simply existing. Two synthetic negative cases (a broken workflow `to`, a broken sequence `from`) were rejected too, each with a readable message.
+
+---
+
 *See the [Home](Home) page for the full list of parts.*
