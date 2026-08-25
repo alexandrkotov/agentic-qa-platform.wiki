@@ -1,56 +1,59 @@
-# Part 1: The System Descriptor and the Registry/Builder Pattern
+# Модуль 1: System Descriptor и подход "registry/builder"
 
-Files this part is about:
-- [`agent-service/src/descriptor/schema.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/descriptor/schema.ts)
-- [`agent-service/src/descriptor/registry.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/descriptor/registry.ts)
-- [`agent-service/src/descriptor/components/*.ts`](https://github.com/alexandrkotov/agentic-qa-platform/tree/main/agent-service/src/descriptor/components)
-- [`agent-service/descriptors/orderflow.json`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/descriptors/orderflow.json)
-- [`agent-service/descriptors/kafka-demo.json`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/descriptors/kafka-demo.json)
+Проект: Agentic QA Platform
+Файлы, о которых этот модуль:
+- `agent-service/src/descriptor/schema.ts`
+- `agent-service/src/descriptor/registry.ts`
+- `agent-service/src/descriptor/components/*.ts`
+- `agent-service/descriptors/orderflow.json`
+- `agent-service/descriptors/kafka-demo.json`
+
+(Пути указаны от корня репозитория. Этот файл лежит вне репозитория, на диске `D:`, поэтому ссылки просто текстовые, а не кликабельные.)
 
 ---
 
-## 1. What problem does this solve?
+## 1. Какую проблему это решает
 
-This project has an AI agent whose job is to explore a system under test (a website, its database, its API, maybe a Kafka message queue) and figure out how it works, on its own — no human writing down "here's how the database is structured" by hand.
+В этом проекте есть AI-агент, чья задача — самостоятельно исследовать тестируемую систему (сайт, его базу данных, его API, возможно очередь сообщений Kafka) и понять, как она устроена. Без человека, который вручную записал бы "вот структура базы данных".
 
-But an AI agent can't just guess what exists. It needs to be told, in a work order, what pieces exist and given tools to look at each one. The **System Descriptor** is that work order.
+Но AI-агент не может просто угадать, что перед ним есть. Ему нужно сначала рассказать, в виде задания, какие части системы существуют, и дать инструменты для осмотра каждой из них. **System Descriptor** — это и есть такое задание.
 
-Analogy: imagine hiring a home inspector. You wouldn't send them into a house with zero information. You'd say: "there's a kitchen, a basement, and a detached garage — here are the keys to each." The System Descriptor is that note: a JSON file that lists the "rooms" (called **components**) of the system under test, plus the basic facts needed to access each one.
+Аналогия: представь, что ты нанимаешь инспектора для осмотра дома. Ты же не отправишь его в дом без вообще никакой информации. Ты скажешь: "тут кухня, тут подвал, а там отдельный гараж — вот ключи от каждого." System Descriptor — это такая записка: JSON-файл, который перечисляет "комнаты" (называются **компоненты**) тестируемой системы, плюс базовые данные, нужные для доступа к каждой из них.
 
-Look at the real example: `orderflow.json`. It lists three components:
-- a Postgres database (with a connection string)
-- a REST API (with a link to its Swagger/OpenAPI spec)
-- a web UI (with a base URL and a list of pages to visit)
+Посмотри на настоящий пример: `orderflow.json`. Там перечислены три компонента:
+- база данных Postgres (со строкой подключения)
+- REST API (со ссылкой на его Swagger/OpenAPI-описание)
+- веб-интерфейс (с базовым адресом и списком страниц для посещения)
 
-## 2. The four component types
+## 2. Четыре типа компонентов — для начала
 
-Right now the project understands four kinds of components:
+Проект начинался с четырёх видов компонентов — этого достаточно, чтобы увидеть, как работает паттерн ниже. С тех пор добавилось ещё шесть (`mysql`, `mongo`, `mssql`, `sqlite`, `kafka-consumer`, `docker-compose`), каждый — свой небольшой файл, добавленный тем же способом, что описан ниже — актуальный полный список см. в разделе «The System Descriptor» корневого `README.md`:
 
-| Type | What it represents | Example field |
+| Тип | Что это | Пример поля |
 |---|---|---|
-| `postgres` | A database | `connectionString` |
-| `rest-api` | A backend API with a Swagger/OpenAPI spec | `swaggerUrl` |
-| `kafka` | A Kafka message broker | `brokers` (list) |
-| `web-ui` | A website | `baseUrl` + `routes` |
+| `postgres` | База данных | `connectionString` |
+| `rest-api` | Backend-API со Swagger/OpenAPI-описанием | `swaggerUrl` |
+| `kafka` | Брокер сообщений Kafka | `brokers` (список) |
+| `web-ui` | Сайт | `baseUrl` + `routes` |
 
-Each type needs different information, and — this is the important part — needs a **different way for the AI agent to actually interact with it**.
+Каждому типу нужны свои данные, и — это важная часть — свой способ, которым AI-агент будет с ним взаимодействовать.
 
-## 3. The Registry/Builder pattern
+## 3. Подход "registry/builder"
 
-For each of the four component types, there is one small, dedicated file:
+Для каждого из четырёх типов компонента есть отдельный небольшой файл:
 
 - `components/postgres.ts`
 - `components/restApi.ts`
 - `components/kafka.ts`
 - `components/webUi.ts`
 
-Each file answers three questions for its component type, through up to three functions:
+Каждый файл отвечает на три вопроса для своего типа компонента — через до трёх функций:
 
-1. `mcpServers()` — what separate helper program(s) does the AI agent need, to look at this thing?
-2. `tools()` — what simple, built-in function(s) does the AI agent need instead?
-3. `promptSection()` — plain-English instructions telling the agent what to do with those tools, and where to write down what it finds. (Every builder must define this one — it's the only required piece.)
+1. `mcpServers()` — какая отдельная вспомогательная программа (или программы) нужна AI-агенту, чтобы осмотреть этот компонент?
+2. `tools()` — какая простая встроенная функция (или функции) нужна вместо этого?
+3. `promptSection()` — инструкция простым языком: что агенту делать с этими инструментами и куда записать найденное. (Эту функцию обязан определить каждый файл — это единственная обязательная часть.)
 
-All four files get collected into one lookup table in `registry.ts`:
+Все четыре файла собираются в одну таблицу соответствий в `registry.ts`:
 
 ```ts
 export const componentRegistry = {
@@ -61,40 +64,40 @@ export const componentRegistry = {
 };
 ```
 
-One function, `assembleDiscovery()`, reads the descriptor and, for every component listed in it, looks up the matching entry in this table and asks it for its tools and its instructions. It stacks everything into one package — a list of tools, plus a list of instruction blocks — which gets handed to the AI agent that does the actual exploring (that agent is Part 2, "Discovery Agent" — this part only covers how its toolbox gets built).
+Одна функция, `assembleDiscovery()`, читает дескриптор и для каждого перечисленного в нём компонента находит нужную запись в этой таблице и запрашивает у неё инструменты и инструкции. Всё собранное складывается в один пакет — список инструментов плюс список блоков инструкций — который передаётся AI-агенту, выполняющему само исследование (этот агент — тема модуля 2, "Discovery Agent"; данный модуль касается только того, как собирается его набор инструментов).
 
-### Why this pattern, and not one big file?
+### Почему так, а не одним большим файлом
 
-Imagine instead one giant function with a long if/else chain: "if it's postgres, do X; if it's kafka, do Y; if it's web-ui, do Z." That function grows every time someone adds a new component type, and a bug in the kafka branch risks breaking the postgres branch too, because everything lives in the same place.
+Представь вместо этого одну огромную функцию с длинной цепочкой if/else: "если это postgres — делаем X; если kafka — делаем Y; если web-ui — делаем Z." Такая функция растёт с каждым новым типом компонента, и ошибка в ветке для kafka рискует сломать ветку для postgres — просто потому что всё живёт в одном месте.
 
-With the registry/builder pattern, adding a brand-new component type (say, GraphQL API support) means: write one new small file, add one line to the lookup table. Nothing else needs to change. This is sometimes called the "open/closed" idea in software design: the system stays **open** to new additions, but **closed** to needing edits in code that already works and is already tested.
+При подходе "registry/builder" добавление совершенно нового типа компонента (скажем, поддержки GraphQL API) означает: написать один новый небольшой файл, добавить одну строку в таблицу соответствий. Больше ничего менять не нужно. В программировании это иногда называют принципом "open/closed" ("открыт/закрыт"): система остаётся **открытой** для новых добавлений, но **закрытой** для необходимости что-то менять в уже работающем и уже проверенном коде.
 
-## 4. Two ways to give the agent a "tool"
+## 4. Два способа дать агенту "инструмент"
 
-This needs a bit of background if you haven't worked with AI agents before.
+Тут нужно немного пояснить, если раньше не приходилось работать с AI-агентами.
 
-An AI agent doesn't inherently know how to query a database or click a button on a website. It has to be given specific abilities, called **tools** — these are just functions the agent is allowed to call, similar to how a mobile app can only do what the phone's operating system allows through its APIs. This project gives the agent abilities in two different ways:
+AI-агент не умеет сам по себе делать запрос к базе данных или нажимать кнопку на сайте. Ему нужно дать конкретные возможности, которые называются **инструментами (tools)** — по сути, это просто функции, которые агенту разрешено вызывать. Похоже на то, как мобильное приложение может делать только то, что ему разрешают API операционной системы телефона. В этом проекте агенту дают возможности двумя разными способами:
 
-**1. MCP server** ("Model Context Protocol" server) — a separate small program that runs alongside the agent and is good at one job (e.g. "talk to a Postgres database" or "drive a web browser"). The agent talks to it over a standard protocol designed for exactly this. Analogy: hiring an outside contractor. You don't need to know how a plumber does plumbing — you just need an agreed way to ask them for something and get a result back.
+**1. MCP-сервер** (сервер по протоколу "Model Context Protocol") — отдельная небольшая программа, которая запускается рядом с агентом и хорошо умеет одну вещь (например, "разговаривать с базой Postgres" или "управлять веб-браузером"). Агент общается с ней по стандартному протоколу, придуманному специально для этого. Аналогия: нанять стороннего подрядчика. Тебе не обязательно знать, как именно сантехник чинит трубы — достаточно договорённого способа попросить его о чём-то и получить результат.
 
-This project uses **existing, publicly available** MCP servers for:
-- Postgres — `@modelcontextprotocol/server-postgres`, run via `npx`
-- Kafka — a Go program (`kafka-mcp-server`), run as a Docker container since it isn't distributed as an npm package
-- Web browsing — `playwright-mcp`, a local program installed as part of the project's dependencies
+В этом проекте используются **уже готовые, публично доступные** MCP-серверы для:
+- Postgres — `@modelcontextprotocol/server-postgres`, запускается через `npx`
+- Kafka — программа на Go (`kafka-mcp-server`), запускается как Docker-контейнер, потому что не распространяется как npm-пакет
+- Работы с браузером — `playwright-mcp`, локальная программа, установленная вместе с зависимостями проекта
 
-Someone already built and published these — so the project reuses them instead of writing that code from scratch.
+Эти вещи кто-то уже написал и опубликовал — проект их переиспользует, вместо того чтобы писать этот код с нуля.
 
-**2. Custom tool** — a plain function, written directly in this project's own code, running in the very same process as the agent (no separate program at all). Used for the **REST API** component: all it needs to do is one `fetch()` call to download a Swagger/OpenAPI JSON file. Spinning up a whole separate helper program for that one HTTP call would be overkill.
+**2. Custom tool (собственный инструмент)** — обычная функция, написанная прямо в коде этого проекта, работающая в том же процессе, что и сам агент (никакой отдельной программы). Используется для компонента **REST API**: всё, что нужно сделать, — один вызов `fetch()`, чтобы скачать JSON-файл со Swagger/OpenAPI-описанием. Запускать ради этого целую отдельную вспомогательную программу было бы избыточно.
 
-**So: this is a deliberate inconsistency, not an oversight.** Postgres, Kafka, and web-ui each launch a separate MCP server process; rest-api instead defines one small in-process function. The project picked whichever approach was cheaper for each specific case, rather than forcing one uniform style everywhere. Worth saying exactly this in an interview if asked "why isn't this consistent?" — it's a pragmatic trade-off, made deliberately, not an accident.
+**Так что это осознанная непоследовательность, а не недосмотр.** Postgres, Kafka и web-ui каждый запускает отдельный процесс MCP-сервера; rest-api вместо этого определяет одну небольшую функцию внутри процесса. Проект выбирал для каждого конкретного случая то, что дешевле обходилось, а не навязывал единый стиль повсюду. Стоит именно так и сказать на интервью, если спросят "почему это не единообразно?" — это осознанный компромисс, сделанный намеренно, а не случайность.
 
-## 5. Small details worth knowing
+## 5. Небольшие детали, которые стоит знать
 
-**`componentKey()`.** Every component gets a short "key" name — either an explicit `name` from the JSON, or the `type` if there's only one of that type. This key becomes a prefix on every tool name the agent sees, e.g. `postgres__query`. The function strips out hyphens, because the underlying AI SDK used in this project doesn't allow hyphens in that specific prefix — even though a component's `type` value itself can contain one (`rest-api`, `web-ui`). This is a small technical bridge between two different naming rules in two different libraries, not a design decision with any deeper meaning.
+**`componentKey()`.** У каждого компонента есть короткое "ключевое" имя — либо явное `name` из JSON, либо `type`, если компонент такого типа один. Этот ключ становится префиксом у каждого имени инструмента, которое видит агент, например `postgres__query`. Функция вырезает дефисы, потому что используемый в проекте AI SDK не разрешает дефисы именно в этом префиксе — хотя само значение `type` у компонента дефис содержать может (`rest-api`, `web-ui`). Это небольшой технический "мостик" между двумя разными правилами именования в двух разных библиотеках, а не решение с каким-то более глубоким смыслом.
 
-**Validation catches naming conflicts early.** The schema file (`schema.ts`) has a rule: if a descriptor lists two components of the same type (say, two Postgres databases), each one **must** have an explicit, distinct `name`. Forget this, and the whole descriptor is rejected immediately, with a clear error — before the agent ever starts running and wastes time being confused about which database is which.
+**Проверка ловит конфликты имён заранее.** В файле схемы (`schema.ts`) есть правило: если в дескрипторе перечислены два компонента одного типа (скажем, две базы Postgres), у каждого из них **обязательно** должно быть явное и разное `name`. Забудешь это — весь дескриптор будет отклонён сразу же, с понятной ошибкой, — ещё до того, как агент начнёт работу и потратит время, путаясь, какая база какая.
 
-Right — two `postgres` components, each with its own distinct `name`, so `componentKey()` has something to tell them apart with:
+Правильно — два компонента `postgres`, и у каждого своё, разное `name`, поэтому `componentKey()` есть за что их различить:
 ```json
 {
   "name": "orderflow",
@@ -107,7 +110,7 @@ Right — two `postgres` components, each with its own distinct `name`, so `comp
 }
 ```
 
-Wrong — same two `postgres` components, but neither has a `name`. Validation rejects this with an error before the agent ever runs, because there's no way to tell the two databases apart:
+Неправильно — те же два компонента `postgres`, но ни у одного нет `name`. Проверка отклонит это с ошибкой ещё до запуска агента, потому что нет способа отличить одну базу от другой:
 ```json
 {
   "name": "orderflow",
@@ -119,37 +122,70 @@ Wrong — same two `postgres` components, but neither has a `name`. Validation r
   ]
 }
 ```
-This is exactly the mistake reproduced in the "Try it yourself" exercise below.
+Это ровно та ошибка, которую предлагалось воспроизвести в упражнении "Попробуй сам" ниже — если ты его уже выполнял, это и есть та ошибка, которую ты должен был увидеть.
 
-**The escape hatch: `extraInstructions`.** Some checks don't fit neatly into "instructions for one component type" — for example: "create a customer, then a product, then an order, then check exactly how the order's status history changes in the database afterward." That's specific to *this one system's* business rules, not something that generalizes to "any Postgres database" or "any web UI." So the descriptor schema has one free-text field, `extraInstructions`, pasted directly into the agent's instructions after everything else. It's used exactly once, in `orderflow.json`.
+**Аварийный люк: `extraInstructions`.** Некоторые проверки не укладываются аккуратно в "инструкции для одного типа компонента" — например: "создать клиента, потом товар, потом заказ, потом проверить, как именно меняется история статусов заказа в базе данных." Это относится к бизнес-правилам именно *этой конкретной* системы, а не к чему-то, что обобщается на "любую базу Postgres" или "любой веб-интерфейс". Поэтому в схеме дескриптора есть одно свободное текстовое поле, `extraInstructions`, которое дословно вставляется в инструкции агента после всего остального. Оно используется ровно один раз, в `orderflow.json`.
 
-This is a **known, admitted compromise**, not a clean abstraction — the code comment says outright that it's meant to stay confined to the one descriptor that actually needs it, instead of growing into a general-purpose mechanism. Good to remember for an interview: not every part of a working system is "elegant," and it's fine — even a sign of maturity — to say so about your own code.
+Это **признанный, осознанный компромисс**, а не аккуратная абстракция — комментарий в коде прямо говорит, что это поле должно оставаться привязанным к тому единственному дескриптору, которому оно действительно нужно, а не превращаться в универсальный механизм. Стоит запомнить для интервью: не каждая часть работающей системы обязана быть "элегантной", и признавать это про свой же код — нормально, даже признак зрелости.
 
-## 6. Key files at a glance
+## 6. Попробуй сам
 
-| File | Role |
+1. Открой `orderflow.json` и `kafka-demo.json` рядом друг с другом. `kafka-demo.json` содержит всего один компонент — это самый маленький из возможных допустимых дескрипторов.
+2. Открой `components/kafka.ts` и `components/restApi.ts`. Убедись сам: kafka.ts определяет `mcpServers()` (запускает отдельный процесс); restApi.ts определяет `tools()` (обычную функцию). Ни один из файлов не определяет оба варианта сразу.
+3. Сломай что-нибудь нарочно. Сделай копию `orderflow.json`, продублируй компонент `postgres` так, чтобы их стало два, оба *без* поля `name`, и выполни из папки `agent-service`:
+   ```bash
+   cd agent-service && npx tsx -e "import {parseSystemDescriptor} from './src/descriptor/schema.ts'; import {readFileSync} from 'fs'; parseSystemDescriptor(JSON.parse(readFileSync('descriptors/orderflow.json','utf-8')))"
+   ```
+   Должна появиться ошибка проверки, указывающая именно на правило про дублирующиеся имена, описанное выше.
+
+### Проверочные вопросы (ответы ниже — сначала попробуй ответить сам)
+
+**В1.** Если добавить в `orderflow.json` *второй* компонент `web-ui` с `name: "admin-ui"`, как будут выглядеть имена инструментов для навигации по нему в промпте агента?
+
+**В2.** Почему проект *не* пишет собственную небольшую функцию-клиент для Kafka (как это сделано для REST API), а вместо этого запускает чужой MCP-сервер для Kafka в Docker? В чём тут компромисс?
+
+**В3.** В типе builder'а `mcpServers()` и `tools()` — оба необязательные, а `promptSection()` — обязательная. Какой из четырёх типов компонентов не использует *ни* `mcpServers()`, *ни* `tools()`, если такой есть? Почему это вообще допустимо по типам?
+
+<details>
+<summary>Ответы — нажми, чтобы раскрыть</summary>
+
+**О1.** Ключ станет `admin_ui` (дефис вырезается функцией `componentKey()`), поэтому имена инструментов будут выглядеть как `admin_ui__navigate`, `admin_ui__snapshot` и так далее — по той же схеме, что и существующие инструменты `web_ui__*`, только с новым префиксом.
+
+**О2.** Компромисс такой: написать собственный клиент для Kafka — значит больше кода, который нужно писать, тестировать и поддерживать по мере изменений протокола или библиотеки Kafka, — зато он работает внутри процесса, без Docker, и запускается мгновенно. Переиспользование готового MCP-сервера означает, что в этом проекте вообще не нужно поддерживать код, специфичный для Kafka, — зато каждый запуск требует времени на старт контейнера, и приходится полагаться на то, что сторонний разработчик поддерживает этот сервер рабочим и безопасным. Проект выбрал "переиспользование" для Kafka — так же, как для Postgres и работы с браузером, — потому что для неё уже существовал надёжный community MCP-сервер. Та же логика, что и в общем сравнении MCP-сервера и custom tool в разделе 4.
+
+**О3.** Проверь сам файлы `postgresBuilder`, `restApiBuilder`, `kafkaBuilder` и `webUiBuilder` — на момент написания этого текста каждый из четырёх *действительно* определяет либо `mcpServers()`, либо `tools()`, так что ни один не ограничивается только инструкциями. Оба поля сделаны необязательными в типе, потому что ничто не мешает в будущем появиться типу компонента, который был бы чистой документацией/инструкцией без какого-либо нового инструмента (например, компонент, который просто говорит агенту "вот общие заметки об этом окружении", не давая никакой новой возможности) — система типов оставляет место для такого случая, даже если ни один текущий builder им не пользуется.
+
+</details>
+
+## 7. Ключевые файлы — коротко
+
+| Файл | Роль |
 |---|---|
-| [`agent-service/src/descriptor/schema.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/descriptor/schema.ts) | Defines and validates the JSON shape of a System Descriptor |
-| [`agent-service/src/descriptor/registry.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/descriptor/registry.ts) | The lookup table + `assembleDiscovery()` that ties components to their builders |
-| [`agent-service/src/descriptor/components/*.ts`](https://github.com/alexandrkotov/agentic-qa-platform/tree/main/agent-service/src/descriptor/components) | One file per component type: its tools + its instructions |
-| [`agent-service/descriptors/*.json`](https://github.com/alexandrkotov/agentic-qa-platform/tree/main/agent-service/descriptors) | Actual descriptor files describing real target systems |
+| `agent-service/src/descriptor/schema.ts` | Определяет и проверяет форму JSON у System Descriptor |
+| `agent-service/src/descriptor/registry.ts` | Таблица соответствий + `assembleDiscovery()`, связывающая компоненты с их builder'ами |
+| `agent-service/src/descriptor/components/*.ts` | По одному файлу на тип компонента: его инструменты + его инструкции |
+| `agent-service/descriptors/*.json` | Реальные файлы-дескрипторы, описывающие настоящие тестируемые системы |
+
+## 8. Ответ на 30 секунд для интервью
+
+*"System Descriptor — это JSON-файл, который перечисляет, что есть в тестируемой системе: база данных, API, сайт, может быть Kafka. У каждого типа есть свой небольшой файл, который говорит AI-агенту, какие инструменты ему нужны и что с ними делать. Чтобы добавить новый тип, достаточно добавить один файл — больше ничего менять не нужно. Одни типы используют отдельную вспомогательную программу, если такая уже была готова; другие — просто функцию. Это не совсем единообразно, но это осознанный выбор — для каждого случая брали то, что дешевле."*
 
 ---
 
-## 7. Practice extension: adding a fifth component type
+## 9. Практическое расширение: добавляем пятый тип компонента
 
-After finishing this part, as extra hands-on practice, a new component type — `kafka-consumer` — was added to the real codebase, following exactly the pattern from section 3: a new branch in the schema, a new small builder file, one new line in the registry table. Unlike the existing `kafka` component (which explores an entire broker — all topics, all consumer groups), `kafka-consumer` is narrow on purpose: it watches one specific topic and reports what's actually flowing through it.
+После прохождения модуля, в качестве дополнительной практики, в настоящий код проекта был добавлен новый тип компонента — `kafka-consumer` — ровно по тому же паттерну, что описан в разделе 3: новая ветка в схеме, новый небольшой файл-builder, одна новая строка в таблице регистрации. В отличие от существующего компонента `kafka` (который исследует весь брокер целиком — все топики, все consumer-группы), `kafka-consumer` сделан намеренно узким: он смотрит только на один конкретный топик и сообщает, что через него реально проходит.
 
-It was wired into the real `orderflow.json` descriptor, pointed at the app's `orders.status-changed` Kafka topic — and it immediately surfaced something nobody had noticed before: **the app publishes a Kafka event not only when an order's status changes, but also when the order is first created.** That fact had never been captured anywhere — not in the existing tests, not in any documentation. This is exactly what the System Descriptor pattern is for: giving the AI agent a way to look at one more part of the system so it can report back real, current facts instead of assumptions.
+Его подключили к настоящему дескриптору `orderflow.json`, указав на топик приложения `orders.status-changed` — и он сразу же показал то, чего раньше никто не замечал: **приложение публикует Kafka-событие не только при смене статуса заказа, но и при самом его создании.** Этот факт раньше нигде не был зафиксирован — ни в существующих тестах, ни в документации. Это ровно то, для чего нужен паттерн System Descriptor: дать AI-агенту возможность заглянуть ещё в одну часть системы, чтобы он сообщал реальные, актуальные факты, а не предположения.
 
-**A real bug, found and fixed along the way.** Testing this for real (not just reading the code) surfaced a genuine problem: `orderflow.json` already had a "write scenario" that creates a test customer, product, and order, submits it, and is then supposed to clean up after itself. That cleanup silently failed, every time. Two separate, both intentional, design choices were colliding:
-- the discovery agent's Postgres connection is deliberately **read-only** (a safety property — an agent exploring a system should never be able to change it by accident)
-- the application deliberately **forbids deleting or reverting a submitted order** (a real business rule — once an order is submitted, that's final)
+**Настоящий баг, найденный и исправленный по пути.** Проверка этого вживую (а не только чтение кода) вскрыла реальную проблему: в `orderflow.json` уже был "сценарий записи", который создаёт тестового клиента, товар и заказ, отправляет заказ на подтверждение, а затем должен убрать за собой. Эта уборка молча не срабатывала — каждый раз. Тут столкнулись два отдельных, оба намеренных, решения:
+- подключение discovery-агента к Postgres специально сделано **только для чтения** (это защита: агент, который исследует систему, не должен иметь возможности случайно её изменить)
+- приложение намеренно **запрещает удалять или откатывать подтверждённый (SUBMITTED) заказ** (это настоящее бизнес-правило: раз заказ подтверждён — это финально)
 
-Neither of those was wrong on its own. The fix wasn't to weaken either rule — it was to stop asking the AI agent to do something it structurally could not do, and instead add a small, separate, fully deterministic cleanup step in plain code (not AI-driven) that runs *after* the agent finishes, using its own direct, write-capable database connection the agent itself never sees.
+Ни одно из этих решений само по себе не было неправильным. Исправление было не в том, чтобы ослабить одно из правил, а в том, чтобы перестать просить AI-агента сделать то, что он структурно не может сделать, и вместо этого добавить отдельный, полностью детерминированный шаг очистки на обычном коде (без участия ИИ), который выполняется *после* того, как агент закончил работу, через отдельное прямое подключение к базе с правом записи — которое сам агент никогда не видит.
 
-**Why this is worth remembering for an interview:** it's a small, concrete example of a judgment call that comes up constantly when building with AI agents — deciding which steps should be left to the LLM's judgment, and which steps should be deterministic code instead, specifically *because* they touch something safety-sensitive (write access) or need to be 100% reliable every time (cleanup). Letting the agent keep retrying a doomed action wastes both money and trust in the system.
+**Почему это стоит запомнить для интервью:** это небольшой, конкретный пример решения, которое постоянно приходится принимать при работе с AI-агентами — что оставить на усмотрение LLM, а что сделать детерминированным кодом, именно потому что это касается чего-то чувствительного (доступ на запись) или должно работать одинаково надёжно каждый раз (уборка за собой). Если позволить агенту раз за разом пытаться сделать то, что заведомо не получится, это просто тратит и деньги, и доверие к системе.
 
 ---
 
-*Next part: Discovery Agent — how the AI agent actually uses this toolbox to explore a system and produce a report.*
+*Следующий модуль: Discovery Agent — как AI-агент на самом деле использует этот набор инструментов, чтобы исследовать систему и составить отчёт.*
