@@ -17,7 +17,7 @@ Files this part is about:
 
 ## 1. What problem this solves
 
-The Workbench looks like four separate tools — Discovery, Analysis, Test Suite, E2E — sharing one nav bar. It isn't really four tools. It's one pattern, applied four times: take something that already works from the command line, and let a browser drive the exact same code, with live progress, instead of duplicating that logic in a second place. Parts 3 and 5 already covered the Test Suite and E2E tabs in real depth — this part is about the pattern itself, the two tabs that haven't been covered yet (Discovery, Analysis), and the container that ships all four.
+The Workbench looks like five separate tools — Discovery, Analysis, Test Suite, E2E, Load — sharing one nav bar. Three of them really are the same "browser drives the exact same CLI code" pattern, applied three times: take something that already works from the command line, and let a browser drive it, with live progress, instead of duplicating that logic in a second place. Parts 3 and 5 already covered the Test Suite and E2E tabs in real depth — this part is about that pattern itself, the one CLI-backed tab that hasn't been covered yet (Discovery), plus Analysis and Load — two tabs with no CLI equivalent at all, reachable only through this page — and the container that ships all five.
 
 ## 2. The browser calls the same functions the CLI calls — not a rewrite
 
@@ -29,7 +29,7 @@ Discovery's "Run discovery" button doesn't reimplement discovery. `POST /api/dis
 
 ## 3. The Analysis tab: some diagrams are free, some cost money — and the UI says so
 
-Analysis renders five things from an approved discovery report. Two are deterministic and instant: **Architecture** and **Entity relationships**, both plain synchronous functions (`renderArchitectureDiagram()` et al.) that turn the report's own data into Mermaid diagram text — no model call, no waiting, no cost. Three call Claude for real: **UI Inventory**, **Sequence flow**, and **Business workflow** — and the UI's own subtitle says exactly that next to each one: *"(calls Claude — costs money)"*, not left for the user to discover by watching a bill. The actual prompts and models behind those three are Part 10's territory, not this one — what matters here is that its own labels are honest about which of its five buttons are free and which aren't.
+Analysis renders six things from an approved discovery report. Three are deterministic and instant: **Architecture**, **Entity relationships**, and **API Inventory**, all plain synchronous functions (`renderArchitectureDiagram()` et al.) that turn the report's own data into Mermaid diagram text — no model call, no waiting, no cost. Three call Claude for real: **UI Inventory**, **Sequence flow**, and **Business workflow** — and the UI's own subtitle says exactly that next to each one: *"(calls Claude — costs money)"*, not left for the user to discover by watching a bill. The actual prompts and models behind those three are Part 10's territory, not this one — what matters here is that its own labels are honest about which of its six buttons are free and which aren't.
 
 ## 4. The image bakes in `src/`; only data directories are mounted
 
@@ -101,7 +101,7 @@ This wasn't planned — it was confirmed by accident. wger, a 7-service Django a
 
 | File | Role |
 |---|---|
-| [`agent-service/src/admin/server.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/admin/server.ts) | One Express server behind all four tabs — thin NDJSON-streaming routes over the same functions the CLI calls |
+| [`agent-service/src/admin/server.ts`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/admin/server.ts) | One Express server behind all five tabs — thin NDJSON-streaming routes over the same functions the CLI calls (Discovery/Test Suite/E2E) or a browser-only capability with none (Analysis/Load) |
 | [`agent-service/src/admin/static/index.html`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/admin/static/index.html) | Discovery — descriptor CRUD, "Run discovery" from the browser |
 | [`agent-service/src/admin/static/visualize.html`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/admin/static/visualize.html) | Analysis — 2 free/instant diagrams, 3 paid Claude-generated models |
 | [`agent-service/src/admin/static/generate.html`](https://github.com/alexandrkotov/agentic-qa-platform/blob/main/agent-service/src/admin/static/generate.html) | Test Suite (Part 3) |
